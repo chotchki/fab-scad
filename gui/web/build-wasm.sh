@@ -80,7 +80,8 @@ build_geom() {  # <out subdir> <cargo feature flags...>
     "target/wasm32-unknown-unknown/release/fab_geom.wasm"
   patch_worker_helpers "$out"
   # --enable-threads preserves the atomics/shared-memory ops through the opt pass (else wasm-opt
-  # strips them and the shared memory is invalid). -O1, NOT -Oz: see run_wasm_opt.
+  # strips them and the shared memory is invalid). -O1, NOT -Oz: binaryen v130 crashed on -Oz (see
+  # run_wasm_opt), and 134's -Oz completes but is LARGER after brotli (release-web.yml has the numbers).
   run_wasm_opt -O1 "$out/fab_geom_bg.wasm" --enable-threads --enable-reference-types --enable-bulk-memory
   cp packaging/web/geom-worker.js "$out/"
 }

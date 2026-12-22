@@ -76,7 +76,7 @@ jobs:
       # declares NOTHING — every BOSL2 call in the released desktop build interprets. It does not
       # fail the build, by design ("a missing asset costs a PART, not an error"), so it shipped
       # silently. The `transpiled()` gate below is the part that stops it coming back.
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           submodules: recursive
       - uses: dtolnay/rust-toolchain@stable
@@ -160,7 +160,7 @@ jobs:
       - run: cargo build --release -p fab-gui --bin fab-gui -p fab-scad --bin fab --timings
       - name: Build timings (which unit ate the wall clock)
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: cargo-timings-${{ matrix.os }}
           path: target/cargo-timings/
@@ -249,7 +249,7 @@ jobs:
             "https://github.com/${GITHUB_REPOSITORY}/releases/download/v${PKG}/fab-scad.app.tar.gz" \
             "$SIG" target/packager/latest.json
           cat target/packager/latest.json
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: fab-scad-${{ matrix.os }}
           path: |

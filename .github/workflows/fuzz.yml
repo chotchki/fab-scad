@@ -53,7 +53,7 @@ jobs:
       SHARE_CSG_TREE: 14
       SHARE_POLYGON: 6
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           submodules: recursive # BOSL2 — the seed corpus for eval is sliced from it
       # rust-src is precautionary insurance for -Zbuild-std (not the blocker — see FUZZ_TARGET above).
@@ -149,7 +149,7 @@ jobs:
           cargo fuzz cmin intrinsics_dispatch_diff --target "$FUZZ_TARGET"
       - name: upload minimized corpus
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: fab-lang-fuzz-corpus
           path: |
@@ -159,7 +159,7 @@ jobs:
           retention-days: 30
       - name: upload crash reproducers
         if: failure()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: fab-lang-fuzz-crashes
           path: |

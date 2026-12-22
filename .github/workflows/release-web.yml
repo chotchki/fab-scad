@@ -51,7 +51,7 @@ jobs:
       # The staged bundle, at JOB level because the build, stage and gate steps are separate shells.
       STAGE: target/fab-gui/stage
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       # EVERY library submodule, not just BOSL2: `libraries` carries MCAD too, and a missing
       # checkout makes that crate declare nothing rather than fail — so a partial init would build a
       # full worker with an empty MCAD in it. `pack_libs` now refuses outright when a declared
@@ -78,9 +78,15 @@ jobs:
           V=$(grep -A1 'name = "wasm-bindgen"' Cargo.lock | grep version | head -1 | cut -d'"' -f2)
           cargo install wasm-bindgen-cli --version "$V" --locked
           # apt's binaryen mangled wasm-bindgen's externref table (web-v0.1.0 died at init with
-          # "Table.grow could not grow" — binaryen#4711 / wasm-bindgen#4528). Pin a modern release.
-          curl -sL https://github.com/WebAssembly/binaryen/releases/download/version_130/binaryen-version_130-x86_64-linux.tar.gz | tar xz
-          echo "$PWD/binaryen-version_130/bin" >> "$GITHUB_PATH"
+          # "Table.grow could not grow" — binaryen#4711 / wasm-bindgen#4528). Pin a modern release,
+          # and pin its BYTES: the sha256 is upstream's own published one for this asset, so a
+          # re-uploaded tarball fails here instead of optimizing the shipped kernel.
+          BINARYEN=version_134.a
+          curl -sL -o "$RUNNER_TEMP/binaryen.tar.gz" \
+            "https://github.com/WebAssembly/binaryen/releases/download/$BINARYEN/binaryen-$BINARYEN-x86_64-linux.tar.gz"
+          echo "1d36402f83ccef82f7d53ed5cc4a1f55b73b4e9e141e469397cdcdc33d46f6dd  $RUNNER_TEMP/binaryen.tar.gz" | sha256sum -c -
+          tar xzf "$RUNNER_TEMP/binaryen.tar.gz"
+          echo "$PWD/binaryen-$BINARYEN/bin" >> "$GITHUB_PATH"
           sudo apt-get update && sudo apt-get install -y brotli
       # ONE builder, shared with the CI boot gate and local dev: gui/web/build-wasm.sh. It emits the
       # app cdylib, BOTH geom worker variants (threaded, shared-memory, band and no-band) and the
@@ -94,13 +100,16 @@ jobs:
       #    initThreadPool's postMessage of the Memory to the rayon sub-workers throws DataCloneError
       #    and no geometry renders. The __tls_*/__heap_* exports are what wasm-bindgen's thread
       #    transform needs ("failed to find __heap_base" otherwise).
-      #  - the geom wasm-opt is -O1, NOT -Oz, and that is a workaround with a real expiry. Since SZ.1
-      #    made the transpiled band REACHABLE (before that it was dead-stripped and this wasm was
-      #    5 MB), binaryen v130 SIGBUSes on -O2/-Os/-Oz over this module — silently, leaving a
-      #    ZERO-BYTE output that would install as the shipped kernel. -O1 completes. Not memory
-      #    (reproduced on a 64 GB machine); a binaryen bug the larger module trips. The pin is
-      #    deliberate (older builds corrupt wasm-bindgen's externref table), so the fix is a binaryen
-      #    BUMP once one is verified, not un-pinning. Sizes at v1.3.0: 5.4 MB brotli for the full worker, 1.3 for the lean.
+      #  - the geom wasm-opt is -O1, NOT -Oz. That started as a workaround: since SZ.1 made the
+      #    transpiled band REACHABLE (before that it was dead-stripped and this wasm was 5 MB),
+      #    binaryen v130 SIGBUSed on -O2/-Os/-Oz over this module — silently, leaving a ZERO-BYTE
+      #    output that would install as the shipped kernel (not memory, reproduced on a 64 GB
+      #    machine). The bump to 134 fixed the crash and did NOT earn the switch: -Oz completes
+      #    (42 s) and is 4% smaller raw (39.2 vs 41.0 MB) but 4% LARGER after brotli (5.77 vs
+      #    5.56 MB), and brotli is what a visitor downloads. Measured 2026-12-21 with macOS
+      #    binaryen 134 on a pinned-nightly build of the v1.4.3 tree. The pin itself is deliberate
+      #    (older builds corrupt wasm-bindgen's externref table).
+      #    Sizes at v1.3.0: 5.4 MB brotli for the full worker, 1.3 for the lean.
       - name: Build the bundle (app + both geom workers + lib pack)
         # FAB_GEOM_TOOLCHAIN empty = the script's geom-worker builds use THIS job's pinned
         # toolchain instead of their local `+nightly` fallback. Must match ci.yml's boot-gate.
@@ -208,7 +217,7 @@ jobs:
       # session cookie — the whole save pipeline exercised in a browser, not just the sourceless demo.
       - name: Save round-trip in Chrome (W.5.9)
         run: bash packaging/web/e2e-save.sh target/fab-gui/stage 8898 180
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: fab-gui-${{ env.VERSION }}
           path: target/fab-gui/out/*.tar.gz

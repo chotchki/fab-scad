@@ -37,7 +37,7 @@ jobs:
       GH_TOKEN: ${{ github.token }}
       ISSUE_TITLE: "Sustainment watch: upstream OpenSCAD + BOSL2"
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           submodules: recursive
 

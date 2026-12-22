@@ -547,8 +547,10 @@ impl<R> Attrs<'_, '_, R> {
             let a = a.map_err(|err| anyhow!("3mf {}: <{}>: {err}", self.name, self.tag()))?;
             let (ns, local) = self.reader.resolver().resolve_attribute(a.key);
             if local.as_ref() == key.as_bytes() && vocab(&ns) == want {
+                // 3MF is XML 1.0, and `Implicit1_0` is what quick-xml's deprecated `unescape_value`
+                // passes: entities resolved, then tab / CR / LF in the value become spaces.
                 let v = a
-                    .unescape_value()
+                    .normalized_value(quick_xml::XmlVersion::Implicit1_0)
                     .map_err(|err| anyhow!("3mf {}: <{}> {key}: {err}", self.name, self.tag()))?;
                 return Ok(Some(v.into_owned()));
             }
@@ -1696,5 +1698,30 @@ mod tests {
             let e = err(&stored(&[("3D/3dmodel.model", &part)]));
             assert!(e.contains(want), "{what}: {e}");
         }
+    }
+
+    #[test]
+    fn one_start_tag_cannot_declare_namespaces_without_bound() {
+        // RUSTSEC-2026-0195. `NsReader` binds every `xmlns:*` on a start tag before handing the
+        // event over, and before 0.41 it did that without a cap, so a single tag cost about three
+        // times its own size in heap that no limit of ours could see. 0.41 refuses the 257th
+        // declaration on one element. Real producers declare a handful.
+        let c = cube_mesh();
+        let package = |decls: usize| {
+            let ns: String = (0..decls)
+                .map(|i| format!(r#" xmlns:p{i}="urn:p{i}""#))
+                .collect();
+            let body = format!(
+                r#"<resources><object id="1"{ns}>{c}</object></resources><build><item objectid="1"/></build>"#
+            );
+            stored_bytes(&[("3D/3dmodel.model", model(&body).into_bytes())])
+        };
+        let objs = parse_3mf(&package(256)).expect("256 declarations on one element import");
+        assert_eq!((objs.len(), objs[0].tris.len()), (1, 12));
+        let err = format!(
+            "{:#}",
+            parse_3mf(&package(257)).err().expect("257 must fail")
+        );
+        assert!(err.contains("more than 256 namespace bindings"), "{err}");
     }
 }

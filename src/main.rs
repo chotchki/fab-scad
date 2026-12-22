@@ -406,10 +406,8 @@ fn main() -> Result<()> {
 
 fn plan_cmd(size_str: &str, printer: Option<String>) -> Result<()> {
     use printers::Outcome;
-    let root = require_root()?;
     let size = parse_size(size_str)?;
-    let profiles = printers::load(&root.join("printers.toml"))?;
-    let pr = printers::select(&profiles, printer.as_deref())?;
+    let pr = printers::resolve_toml(printers_toml().as_deref(), printer.as_deref())?;
     let plan = printers::plan(size, pr.bed);
 
     let f = |x: f64| {
@@ -420,8 +418,9 @@ fn plan_cmd(size_str: &str, printer: Option<String>) -> Result<()> {
         }
     };
     println!(
-        "printer {}  bed {} × {} × {} mm",
+        "printer {} (from {})  bed {} × {} × {} mm",
         pr.name,
+        pr.source,
         f(pr.bed[0]),
         f(pr.bed[1]),
         f(pr.bed[2])
@@ -618,11 +617,15 @@ fn publish_cmd(target: &Path, url: Option<String>, api_key: Option<String>) -> R
     std::fs::write(&high, high_b)?;
 
     let mut downloads = Vec::new();
-    // The printable plate .3mf, if `fab make` left one beside the source (best-effort standalone download).
-    let plates = target.with_file_name(format!("{stem}-plates.3mf"));
-    if plates.exists() {
+    // The printable plate .3mf, if `fab make` left one beside the source (best-effort standalone
+    // download). An empty one is skipped and said so (TH.7).
+    let plates = fab_scad::publish::plates_beside(target).unwrap_or_else(|skipped| {
+        eprintln!("  {skipped}");
+        None
+    });
+    if let Some(plates) = &plates {
         downloads.push(fab_scad::publish::Media {
-            path: &plates,
+            path: plates,
             title: format!("{title} — print plates (.3mf)"),
         });
     }
@@ -653,9 +656,11 @@ fn make_cmd(target: &Path, printer: Option<String>, out: Option<PathBuf>, gap: f
     if !target.exists() {
         bail!("no such file: {}", target.display());
     }
-    let root = require_root()?;
-    let profiles = printers::load(&root.join("printers.toml"))?;
-    let pr = printers::select(&profiles, printer.as_deref())?;
+    // TH.5: a found printers.toml picks the printer, else the built-in default (H2C). The root is only
+    // for library paths now, so `fab make` works outside a fab-scad tree on a library-free model.
+    let root = find_root();
+    let pr = printers::resolve_toml(printers_toml().as_deref(), printer.as_deref())?;
+    let bambu = pr.bambu()?;
     let stem = target
         .file_stem()
         .map(|s| s.to_string_lossy().into_owned())
@@ -669,18 +674,20 @@ fn make_cmd(target: &Path, printer: Option<String>, out: Option<PathBuf>, gap: f
         }
     };
     println!(
-        "make {} on {} ({} × {} × {} mm bed)",
+        "make {} on {} from {} ({} × {} × {} mm bed)",
         target.display(),
         pr.name,
+        pr.source,
         f(pr.bed[0]),
         f(pr.bed[1]),
         f(pr.bed[2])
     );
-    let root_str = root.to_string_lossy().into_owned();
+    let root_str = root.map(|r| r.to_string_lossy().into_owned());
     let sum = fab_scad::auto::make(
         target,
-        Some(&root_str),
+        root_str.as_deref(),
         fab_lang::Dims::from_array(pr.bed),
+        bambu,
         &out_3mf,
         gap,
     )?;
@@ -719,21 +726,26 @@ fn slice_cmd(
         .as_ref()
         .with_context(|| format!("no [slicing] spec in {}", manifest_path.display()))?;
 
-    // U.3.14 Phase E — the --3mf plate targets a printer bed: --printer > [slicing].printer > default.
-    // `None` = STL output (no bed). Resolved once here; the kernel slice paths pack onto it.
-    let plate = if threemf {
-        let root_pb = root
-            .clone()
-            .context("--3mf needs a workspace root (printers.toml) above the target")?;
-        let profiles = printers::load(&root_pb.join("printers.toml"))?;
-        let pr = printers::select(&profiles, printer.as_deref().or(spec.printer.as_deref()))?;
+    // U.3.14 Phase E — the --3mf plate targets a printer: --printer > [slicing].printer > printers.toml's
+    // default > the built-in default (TH.5). `None` = STL output (no bed). Resolved once here; the kernel
+    // slice paths pack onto it.
+    let printer_target = if threemf {
+        let pr = printers::resolve_toml(
+            printers_toml().as_deref(),
+            printer.as_deref().or(spec.printer.as_deref()),
+        )?;
         println!(
-            "  printer {} ({:.0}×{:.0}mm bed)",
-            pr.name, pr.bed[0], pr.bed[1]
+            "  printer {} from {} ({:.0}×{:.0}mm bed)",
+            pr.name, pr.source, pr.bed[0], pr.bed[1]
         );
-        Some(([pr.bed[0], pr.bed[1]], gap))
+        pr.bambu()?;
+        Some(pr)
     } else {
         None
+    };
+    let plate = match &printer_target {
+        Some(pr) => Some((pr.bambu()?, [pr.bed[0], pr.bed[1]], gap)),
+        None => None,
     };
 
     // U.3.14 Phase D — per-part slicing. A `[[slicing.part]]` spec addresses each `build_geo_parts`
@@ -1742,6 +1754,12 @@ fn require_root() -> Result<PathBuf> {
     find_root().context(
         "not inside a fab-scad tree — no `printers.toml` + `scad-lib/` found above the current dir",
     )
+}
+
+/// The workspace's `printers.toml`, if the cwd is inside a fab-scad tree. `None` makes the printer
+/// resolver fall back to the built-in templates (TH.4).
+fn printers_toml() -> Option<PathBuf> {
+    find_root().map(|r| r.join("printers.toml"))
 }
 
 /// Walk up from the cwd to the fab-scad root (the dir holding `printers.toml` + `scad-lib`).

@@ -1,0 +1,147 @@
+# Tasks
+
+## TH. Bambu multi-plate export opens as a project in Bambu Studio 2.8
+
+- [ ] TH.0 Phase exit:
+  - every box below ticked;
+  - every ci.yml job green on the landing commit (boot-gate builds the gui wasm, which carries the writer and the embedded template);
+  - the out-of-CI lanes this touches, run and recorded: the Bambu CLI lane (TH.8), chotchki's GUI opens (TH.9), and `packaging/web/e2e-save.sh` at the release tag (the web save-back attaches a plates file);
+  - `docs/auto-pipeline.md` updated (TH.10);
+  - chotchki's call on design.md's open question (does the repo `printers.toml` default flip H2D → H2C), recorded here.
+- [x] TH.1 Vendor the H2C template and read its facts.
+  - **Files.** `src/bambu_templates/H2C-0.4.json` is the exact `Metadata/project_settings.config` bytes from chotchki's `bambu_dual_plate.3mf` (Bambu Studio 2.8.2.61, 2026-10-15). `src/bambu_templates/NOTICE.md` gives provenance and AGPL-3.0 attribution plus how to refresh it (D7).
+  - **Facts.** A typed loader returns `Result` (no panics) with the template's `printer_model`, preset names, `version`, `printable_area`, the shared-reach rect (intersection of `extruder_printable_area`, or `printable_area` with one nozzle), `printable_height` and nozzle/filament counts.
+  - **Unit tests, same box:**
+    - H2C reads as "Bambu Lab H2C", 330x320, reach x 25–325 / y 0–320, height 325, version 02.08.02.61, 2 nozzles, 1 filament;
+    - a template missing `printer_model`, or with mismatched `extruder_type`/`nozzle_diameter` counts, is an error naming the key;
+    - the template carries no non-empty host, api-key, serial or user-id value.
+  - **DONE 2026-10-15:** `src/bambu_template.rs` (under `mesh-io`; `native` now implies `mesh-io` so every CLI verb can resolve a printer). The template is byte-identical to the save (sha256 `881f52c6…`). `.gitattributes` pins it `-text` so a CRLF checkout on the Windows runner can't rewrite it. 4/4 tests: facts, bytes = file, broken keys named, no personal data. The shared `pack::Rect`/`PlateLayout` landed here too; their tests ride TH.3
+- [x] TH.2 The writer takes a non-optional `BambuTarget` (D2) instead of `Option<&BambuPreset>`.
+  - **Template.** Writes the template bytes verbatim plus `Application` = `BambuStudio-<template version>`.
+  - **PresetIds.** Today's keys plus `extruder_type`/`nozzle_volume_type` sized to `nozzles`, `filament_colour` sized to `filaments`, and `printable_height` (D5).
+  - **Unit tests, same box:**
+    - the gate mirror (D6) over every config fab can write: the H2C template and PresetIds for the repo's H2D block;
+    - the template path's config bytes equal the template file;
+    - the `Application` stamp equals the template's version;
+    - `writes_a_valid_two_plate_project` and the export tests move onto a real target.
+  - **Verify.** `cargo nextest run -p fab-scad bambu` green, unpiped into a file that gets read.
+  - **DONE 2026-10-15:** `BambuTarget` in `src/bambu.rs`; no export entry point takes an `Option` any more. The PresetIds config is built with serde_json (preset names get escaped now; the old `format!` didn't). `every_config_fab_writes_passes_bambus_gate` covers the H2C template and the repo H2D; `writes_a_valid_two_plate_project` asserts the config bytes == the template and the 2.8.2.61 stamp. The bambu/template/printers/pack/auto/slicing/geomsvc tests: 62/62 green (`th2.log`).
+- [x] TH.3 Plate grid and pack area from the target (D4).
+  - **Geometry.** Plate = `printable_area`. The pack area is the shared reach, narrowed to `min(configured bed, reach)` and anchored at the reach's min corner. Placements are offset by that corner, and the grid strides on the plate.
+  - **One shared function.** It lives in `pack` and returns plate origin + pack-area origin, and is used by the writer and (TH.6) the GUI preview.
+  - **Unit tests, same box:**
+    - the placement check (D6): parse the written model, bin every item's world footprint against Bambu's grid (first intersecting cell, as `PartPlate.cpp:5878-5940`), and assert it's the packed plate and inside the reach. Cases: 1, 3 (two pieces sharing a plate) and 8 plates (3 columns, rows into -Y);
+    - a 330-wide configured bed still packs within x 25–325;
+    - a 256 bed packs within a 256 area inside the reach.
+  - **Retire.** `pieces_land_inside_their_plate_cells` is replaced, since it only checked item origins.
+  - **DONE 2026-10-15:** `pack::Rect` + `pack::PlateLayout`, built by `BambuTarget::layout(bed)`. `pieces_bin_to_their_packed_plates_on_bambus_grid` parses each written model and bins every footprint on Bambu's grid: 1, 3 (plate 3 shared by two pieces) and 8 plates (3 columns, a third row) for the H2C, plus 4 plates on the H2D's 350 grid. `a_configured_bed_narrows_the_reach_and_never_widens_it`: a 330 bed gives x 25–325, and 256 gives [25,281]×[0,256]. The GUI preview's switch to the same function is TH.6's.
+- [x] TH.4 One printer resolver (D3).
+  - **Resolver.** `printers::resolve` order: a found `printers.toml` (named or default printer), else built-in profiles (default `H2C-0.4`). `--printer` matches built-in names when there's no TOML.
+  - **TOML schema.** `[printer.bambu] template = "..."` links a template. A template entry that also sets `plate` or preset ids is a load error naming both sources. A template entry's `bed` only narrows. `fab plan`'s z for a template printer is the template's height.
+  - **Repo printers.toml.** The H2C entry migrates to `template = "H2C-0.4"`; H2D is unchanged.
+  - **Unit tests, same box:**
+    - no TOML → H2C;
+    - TOML default and `--printer` selection;
+    - a built-in name without TOML;
+    - the template+plate conflict error;
+    - the existing `printers.rs` mapping test also checks `plate` and `bambu`.
+  - **DONE 2026-10-15:** `printers::resolve` / `resolve_toml` + `Target` (under `mesh-io`). `fab plan` resolves through it, so outside a tree it plans on the H2C's 300×320×325. The repo H2C entry is now just `template = "H2C-0.4"`. Tests: `resolve_prefers_printers_toml_then_the_builtin_h2c`, `a_template_printer_rejects_a_second_source`, `the_repo_printers_toml_resolves`, plus the mapping test, which now checks `plate` and `bambu`.
+- [x] TH.5 CLI callers pass the target, and write only on success (D8).
+  - **Callers.** `fab make` (`src/main.rs` → `auto::make` → `src/auto.rs:303`), `fab slice --3mf` (`src/slicing.rs:59`, `:218`) and geomsvc's legacy `Request::Export` (`auto::make_planned`) take the resolved target + plate instead of `bed, bed, None`.
+  - **Write on success.** `auto::make` and every `export_plates` path pack into memory, then write.
+  - **Tests, same box:**
+    - `fab make` on a model with an oversize piece exits non-zero naming the piece and the area, and leaves no `-plates.3mf`;
+    - an earlier plates file at the target is byte-identical after a failed re-export;
+    - `fab make` with no `printers.toml` above it writes an H2C config (`printer_model`, 330x320 in the zip).
+  - **DONE 2026-10-15:** `fab make` no longer requires a fab-scad tree; the root only feeds library paths now.
+    - **Lib tests.** `a_failed_export_writes_nothing` (bambu: the oversize-piece error names the piece and "300×320", and an earlier file stays byte-identical), `a_failed_make_leaves_no_file` (auto, a failing render), and `make_produces_a_multi_plate_bambu_project` (no TOML → H2C config with 330x320).
+    - **The real `fab` binary from a temp dir with no printers.toml:**
+      - `fab plan` reports "printer H2C bed 300 × 320 × 325";
+      - `fab make big.scad` writes H2C / 02.08.02.61, and Bambu 2.8.2.61's CLI round-trips it with exit 0 and 2 plates;
+      - `fab make broken.scad` exits 1 and leaves no `-plates.3mf`.
+    - **Oversize at the CLI level isn't exercised.** `fab make` auto-cuts, so a piece that can't fit never reaches the packer there; the oversize path is covered at the export layer, where the message comes from.
+    - **Lane hang for TH.8.** The first Bambu round trip hung after `glfwInit` and a retry passed. The skeptic pass found the cause: crash history from earlier CLI segfaults makes AppKit show a modal "reopen windows?" alert. TH.8 sets `CFFIXED_USER_HOME`; a retry alone isn't the fix.
+- [x] TH.6 The GUI resolves its printer the same way (D3/D4).
+  - **Boot.** Bed, plate and target come from the resolver: native walks up from the CWD then falls back to built-ins; the web uses built-ins. No hardcoded 256 at either boot (`gui/src/lib.rs:129`, `:236-237`).
+  - **Bed setter.** `set_configured_bed` narrows the bed and no longer touches the plate (Parts tab, `fab:config` printer, `jobs.rs:1428-1432`).
+  - **Exports.** Native Export (both branches), web Export and web save-back's `plate_3mf_bytes` pass the target.
+  - **Preview.** The co-pack plate slabs and piece offsets come from TH.3's shared function.
+  - **Comments.** Fix the stale ones at `gui/src/fab.rs:279` (native windowed calls the bytes path too), `print.rs:525` and `jobs.rs:1429` (W.3.8 slaving).
+  - **Tests, same box:**
+    - a harness export run from a temp CWD with no `printers.toml` writes the H2C config;
+    - `export_plates_bytes` (the web byte path) writes the same config bytes as the native file path;
+    - the preview's plate origins equal the writer's for 8 plates.
+  - **Verify.** The wasm build compiles (boot-gate), since no native check compiles the `cfg(wasm32)` export.
+  - **DONE 2026-10-15:**
+    - `SceneCfg.plate` is gone; `SceneCfg.printer` holds `Result<Target, String>`, and `layout()` / `bambu()` feed the preview, the co-pack and every export.
+    - Each export's status says "for H2C (built-in)" or names the printers.toml (the skeptic's silent-substitution catch); the CLI does the same.
+    - **Tests:** `the_printer_comes_from_printers_toml_else_the_builtin` (resolver from a temp dir: none → H2C; a found TOML wins; a broken one falls back), `export_plates_bytes_zips_in_memory` (byte path == file path, names H2C), and `preview_corners_are_the_exported_build_items` (8 plates, via the extracted `piece_corner`). The full fab-gui suite is 189/189 (1 skipped, pre-existing).
+    - **The real `fab-gui` binary:** `--script "…; export"` from a temp dir with no printers.toml wrote a config byte-identical to the H2C template, stamped 2.8.2.61, with pieces at x 25 and plate 2 at 421 (= 396 + 25).
+    - **Wasm:** `cargo check -p fab-gui --target wasm32-unknown-unknown` is clean. The full boot-gate build runs in CI at TH.0.
+- [x] TH.7 Publish skips an empty sibling plates file. `gui/src/publish_native.rs` and `fab publish` (`src/main.rs:620-626`) check that `<stem>-plates.3mf` is non-empty before attaching it, and say "skipped empty plates file" otherwise. Test: a 0-byte sibling is not in the upload's downloads list. **DONE 2026-10-15:** both go through one `fab_scad::publish::plates_beside`. `only_a_non_empty_plates_file_rides_a_publish` covers none → nothing attached, 0 bytes → skipped and named, non-empty → attached
+- [x] TH.12 The H2D becomes a template printer too (chotchki, 2026-10-16).
+  - **Why.** The skeptic pass found that the preset-ids H2D packed to x 0–325 (left nozzle only, breaking the every-nozzle rule) and kept a hand-typed 350 plate. A template fixes both.
+  - **Files.** Vendor `src/bambu_templates/H2D-<nozzle>.json` from chotchki's H2D Save Project (byte-exact) and add a NOTICE.md row. `BUILTIN` gains it, under printer name "H2D".
+  - **Repo printers.toml.** The H2D entry becomes `template = "…"`; its `bed`/`plate`/preset ids go.
+  - **Preset ids stay** for printers without a template; their tests move to a synthetic preset-ids printer.
+    - **CLI check of the fixed shape, 2026-10-16** (no `filament_colour`, string leaves; repo H2D, `CFFIXED_USER_HOME` isolated): `fab make --printer H2D` gave 8 plates, and Bambu 2.8.2.61's CLI exited 0 with the same 8 plates and every piece on its plate.
+  - **Tests, same box:**
+    - H2D facts (plate, reach = both nozzles' shared area, height, nozzle count, version);
+    - the repo printers.toml resolves H2D to the template;
+    - the placement check on the H2D grid.
+  - **Spec.** The preset-ids requirement's scenario names a printer configured by preset names, not the H2D.
+  - **DONE 2026-10-16:**
+    - `src/bambu_templates/H2D-0.4.json` is byte-exact from `bambu_dual_plate_h2d.3mf` (Bambu 2.8.2.61; H2D 0.4 nozzle, High Flow; sha256 `b08d911e…`; no non-string leaves; only Bambu's generic host defaults). NOTICE has its row.
+    - `BUILTIN` gains ("H2D", "H2D-0.4"): 350×320 plate, reach x 25–325, 325 tall.
+    - The repo printers.toml H2D is now `template = "H2D-0.4"`, still the default, with a commented preset-ids example.
+    - The bambu tests' preset-ids cases run on a synthetic printer.
+    - **Tests:** `h2d_facts`; `template_bytes_are_the_file` covers every built-in; `resolve(None, Some("H2D"))` → template; the repo TOML's H2D → template with bed 300×320×325; the H2D template in the gate mirror and in the 8-plate placement check.
+    - **Spec:** the preset-ids requirement is now generic, plus an "other built-in printer" scenario.
+- [x] TH.8 Bambu CLI acceptance lane (D6).
+  - **Test.** `tests/bambu_cli.rs`, `#[ignore = "needs Bambu Studio; run with --ignored"]`, discovery `$BAMBU_STUDIO` then the `/Applications` path, a loud skip when absent, and a temp `--datadir`.
+  - **Cases.** Per built-in template, 1, 3 and 8 plates; plus the repo's H2D PresetIds case.
+  - **Asserts.** Exit 0, "got plate count N", and every piece on the same plate after Bambu's own position re-bin (the 8-plate case is mandatory: drift only crosses a cell from the third column on). For template targets only: the template version in the log, and no "old 3mf version" line.
+  - **Isolation.** `CFFIXED_USER_HOME` and `--datadir` both point at a tempdir, so crash history from a failing run can't hang the next one (or pop an alert on the user's screen), and a per-run timeout stays as a backstop.
+  - **Profile cross-check.** For every built-in and repo printer, read the installed app's `Contents/Resources/profiles/BBL` machine/process/filament JSONs (following `inherits`). Assert `printable_area`, nozzle count and shared reach == what fab uses, and that the presets exist and are compatible with the printer. Skip loudly when Bambu isn't installed.
+  - **Verify.** Run it against the installed 2.8.2.61 and record per-case results and the Bambu version in this box.
+  - **Progress 2026-10-16** (`tests/bambu_cli.rs`, installed Bambu 2.8.2.61):
+    - `bambu_round_trips_every_printers_plates` passes all 12 cases in 5.5 s with no hangs: the built-in H2C, the repo H2C (template), the repo H2D (preset ids) and the synthetic preset-ids printer, each at 1/3/8 plates.
+    - `printers_match_bambus_installed_profiles` reads the user's OTA'd `system/BBL` and the app's bundled seed. It passes the H2C. It FAILS the repo preset-ids H2D, which packs x 0–325 where both nozzles only share 25–325. That is the gap TH.12 closes, so the box stays open until the H2D template lands and the lane runs green.
+  - **GREEN 2026-10-16** after TH.12: `cargo test --test bambu_cli -- --ignored` on Bambu 2.8.2.61, 2 passed in 6.9 s.
+    - Round trip: 15/15 (built-in H2C, built-in H2D, repo H2C, repo H2D, preset ids × 1/3/8 plates).
+    - Profile cross-check: 10/10 (5 printers × the OTA'd `system/BBL` and the bundled seed).
+- [ ] TH.9 Hand check in the app (chotchki), recorded here.
+  - **On 2.8.2.61.**
+    - Open a fresh `garage_door` export (H2C) with File > Open Project: no invalid-config dialog, 8 plates, each piece on its plate inside the reach.
+    - Open one H2D export through `printers.toml`: same checks.
+  - Open with an EMPTY plater, or pick "Open as project" in the drop dialog. On 2.8.2.60/.61, "Import geometry only" shows the same invalid-config modal for ANY 3mf, a correct one included.
+  - **Then upgrade Bambu Studio** to the current release, re-run TH.8, and open both files again. From 2.8.3.66 on, the gate's message is a toast, which is easy to miss.
+  - **Record** both Bambu versions and what showed.
+  - **Samples staged 2026-10-16** (the real `fab-gui` debug build, headless `--script` export of a scratch copy of `garage_door.scad`, its saved bed set to 300×320 in the copy only; your `models/` file untouched):
+    - `~/Desktop/garage_door-TH.3mf`: run from a dir with no printers.toml, so "for H2C (built-in)". 28 pieces on 7 plates. The config is byte-identical to the H2C template, and Bambu's CLI round trip gives exit 0, version 2.8.2.61, all 7 plates with every piece kept.
+    - `~/Desktop/garage_door-TH-h2d.3mf`: run from the repo, so "for H2D (…/fab-scad/printers.toml)" (the H2D template). Same 28 pieces on 7 plates. The config is byte-identical to the H2D template, and Bambu's CLI round trip gives exit 0, version 2.8.2.61, all 7 plates with every piece kept.
+    - Still for chotchki: open both in the APP (the CLI can't see the GUI gate) and record what shows.
+  - `~/Desktop/garage_door-TH-preview.3mf` (hand-built from the proof run) is the pre-implementation sample.
+    - **Opened on 2.8.2.61, 2026-10-15:** no invalid-config dialog; the project opened on "Bambu Lab H2C" with its process preset, and the plates showed their pieces.
+    - A non-fatal Tips prompt appeared: "The currently connected printer 'Mordecai' is a Bambu Lab H2C model but not consistent with preset in project file … switch the preset first" (`try_sync_preset_with_connected_printer`). The template carries `extruder_nozzle_stats` ["Standard#1","Standard#6"] and `extruder_ams_count`.
+    - **Pending:** whether "Switch now" keeps every plate's pieces (plates 07/08 were off-screen), and the control (does `bambu_dual_plate.3mf` itself show the prompt). If the control doesn't, a task is needed to neutralize the machine-state keys.
+- [x] TH.10 Docs and memory.
+  - **Module doc.** `src/bambu.rs`'s three FACTs rewritten against 2.8.2: the gate (`Plater.cpp:303/320/8449`), geometric binning on the final printable area, the system preset overriding `printable_area`, the project options that aren't backfilled, and the version thresholds. Each with a file:line and the regression/relaxation commits (`83a950fb`, `926a61e1`).
+  - **Comments.** The false "minimal config still loads the plates" claims in `src/printers.rs:24-28`, `:65`, `gui/src/scene.rs:445-447` and `printers.toml:10-12` are corrected.
+  - **Owning doc.** `docs/auto-pipeline.md` step 5 rewritten, dropping the pointer to research notes that don't exist.
+  - **SPEC_workflow.md.** Its "Bambu settings in the 3mf" unknown notes what TH settled.
+  - **README.** The credits section gains a line for the vendored Bambu Studio template (AGPL-3.0).
+  - **openspec/backlog.md.**
+    - Amend 6.5 (TH did plate + printer, not settings/pauses).
+    - Add "H2D template from a 2.8.x save".
+    - Add "watch Bambu Studio releases from sustain.yml, report-only".
+  - **Memory.** Write a project memory on the Bambu gate in this project's memory dir, replacing the pointer to the `bambu-3mf-multiplate` note that only exists in another Claude config dir.
+  - **DONE 2026-10-16:**
+    - `src/bambu.rs`'s module doc has the three FACTs against 2.8.2 (gate lines, `83a950fb`/`926a61e1`, position re-bin in the CLI AND the GUI, the 36-plate cap, version thresholds).
+    - `printers.rs`/`scene.rs`/`printers.toml`/`config.rs`/`jobs.rs`/`panel.rs` comments are corrected.
+    - `docs/auto-pipeline.md` step 5 is rewritten, and the `SPEC_workflow.md` unknown is marked half-settled.
+    - README: a Bambu Studio credit + `fab make`'s printer fallback.
+    - Backlog: 6.5 amended; Bambu-release watch and a user-level printers.toml added. The "H2D template" line became TH.12 instead.
+    - Memory: `bambu-studio-debug-playbook` (the how-to-debug-Bambu playbook; the facts themselves live in the repo now).
+    - TH.12 updates the H2D lines (`printers.toml`, NOTICE) when it lands.
+- [ ] TH.11 Release: ships in `fab`, the desktop app (dmg/.app, `latest.json` to every installed app that checks), the Windows installer and the web bundle on the next `v*` tag, only on chotchki's word. hotchkiss.io's editor gets it when its pin moves.

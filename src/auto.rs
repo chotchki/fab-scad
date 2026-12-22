@@ -174,20 +174,22 @@ pub fn make(
     source: &Path,
     root: Option<&str>,
     bed: Dims,
+    target: &crate::bambu::BambuTarget,
     out_3mf: &Path,
     gap: f64,
 ) -> Result<crate::bambu::ExportSummary> {
-    use anyhow::Context;
-
     // Front-door: render the base model to a Solid through fab's OWN kernel (W.3.30) — the SAME
     // eval->build core the GUI + web run, so all three front-ends share one render path. No OpenSCAD.
     let base = crate::geomsvc::render_source_to_solid(
         &crate::geomsg::Source::Path(source.to_string_lossy().into_owned()),
         root,
     )?;
-    let out = std::fs::File::create(out_3mf)
-        .with_context(|| format!("creating {}", out_3mf.display()))?;
-    make_solid(base, bed, out, gap)
+    // Into memory first, onto disk only on success (TH.5): a failed pack must not leave an empty
+    // `-plates.3mf` beside the model for publish to upload.
+    let mut buf = std::io::Cursor::new(Vec::new());
+    let sum = make_solid(base, bed, target, &mut buf, gap)?;
+    crate::bambu::write_bytes(out_3mf, &buf.into_inner())?;
+    Ok(sum)
 }
 
 /// The kernel-only core of [`make`]: everything after the front-door render — rotate-to-fit,
@@ -198,6 +200,7 @@ pub fn make(
 pub fn make_solid<W: std::io::Write + std::io::Seek>(
     base: crate::kernel::Solid,
     bed: Dims,
+    target: &crate::bambu::BambuTarget,
     out: W,
     gap: f64,
 ) -> Result<crate::bambu::ExportSummary> {
@@ -214,7 +217,15 @@ pub fn make_solid<W: std::io::Write + std::io::Seek>(
 
     // Auto-plan cuts + onions (in-process cross-sections, no per-cut OpenSCAD spawn).
     let planned = plan(&base, min, max, bed)?;
-    make_planned(base, &planned.cuts, planned.connectors, bed, out, gap)
+    make_planned(
+        base,
+        &planned.cuts,
+        planned.connectors,
+        bed,
+        target,
+        out,
+        gap,
+    )
 }
 
 /// The pack/export tail of [`make_solid`] with the plan SUPPLIED — the web editor's export runs
@@ -226,6 +237,7 @@ pub fn make_planned<W: std::io::Write + std::io::Seek>(
     cuts: &[(char, f64)],
     connectors: Vec<Connector>,
     bed: Dims,
+    target: &crate::bambu::BambuTarget,
     out: W,
     gap: f64,
 ) -> Result<crate::bambu::ExportSummary> {
@@ -299,8 +311,8 @@ pub fn make_planned<W: std::io::Write + std::io::Seek>(
             });
         }
     }
-    // plate == bed here (this path has no separate real-plate-size); the grid tiles on the usable bed.
-    bambu::export_plates_to(out, to_place, [bed[0], bed[1]], [bed[0], bed[1]], gap, None)
+    // The grid tiles on the target's real plate; `bed` only narrows where on it pieces pack (TH.5).
+    bambu::export_plates_to(out, to_place, target, [bed[0], bed[1]], gap)
 }
 
 #[cfg(test)]
@@ -359,10 +371,12 @@ mod tests {
         std::fs::write(&scad, "cube([700,120,60]);").unwrap(); // 700mm > a 256 bed → must be cut
         let out = tmp.join("bigbox-plates.3mf");
 
+        let h2c = crate::printers::resolve(None, None).unwrap();
         let sum = make(
             &scad,
             None,
             Dims::from_array([256.0, 256.0, 256.0]),
+            h2c.bambu().unwrap(),
             &out,
             5.0,
         )
@@ -382,6 +396,37 @@ mod tests {
         assert!(model.contains("name=\"Application\">BambuStudio-"));
         assert_eq!(model.matches("<item ").count(), 3);
         assert!(sum.plates >= 1);
+        // No printers.toml in play: the built-in H2C, its real 330 plate, named in the config.
+        let mut cfg = String::new();
+        zip.by_name("Metadata/project_settings.config")
+            .unwrap()
+            .read_to_string(&mut cfg)
+            .unwrap();
+        assert!(cfg.contains("\"printer_model\": \"Bambu Lab H2C\""));
+        assert!(cfg.contains("\"330x320\""));
+        let _ = std::fs::remove_dir_all(&tmp);
+    }
+
+    /// TH.5: `make` writes the file only once the whole pipeline succeeded.
+    #[test]
+    #[cfg(all(feature = "kernel", feature = "native"))]
+    fn a_failed_make_leaves_no_file() {
+        let tmp = std::env::temp_dir().join(format!("auto_make_fail_{}", std::process::id()));
+        std::fs::create_dir_all(&tmp).unwrap();
+        let scad = tmp.join("broken.scad");
+        std::fs::write(&scad, "cube([10,10,10]").unwrap(); // unterminated: the render fails
+        let out = tmp.join("broken-plates.3mf");
+        let h2c = crate::printers::resolve(None, None).unwrap();
+        let r = make(
+            &scad,
+            None,
+            Dims::from_array([256.0; 3]),
+            h2c.bambu().unwrap(),
+            &out,
+            5.0,
+        );
+        assert!(r.is_err());
+        assert!(!out.exists(), "a failed make left {}", out.display());
         let _ = std::fs::remove_dir_all(&tmp);
     }
 
@@ -392,7 +437,15 @@ mod tests {
         // 700mm on a 256 bed → 3 pieces, valid multi-piece project in the Cursor.
         let base = crate::kernel::Solid::cube(700.0, 120.0, 60.0, false);
         let mut buf = std::io::Cursor::new(Vec::new());
-        let sum = make_solid(base, Dims::from_array([256.0; 3]), &mut buf, 5.0).unwrap();
+        let h2c = crate::printers::resolve(None, None).unwrap();
+        let sum = make_solid(
+            base,
+            Dims::from_array([256.0; 3]),
+            h2c.bambu().unwrap(),
+            &mut buf,
+            5.0,
+        )
+        .unwrap();
         assert_eq!(sum.pieces, 3, "700mm on a 256 bed → 3 pieces");
         let bytes = buf.into_inner();
         assert!(!bytes.is_empty());

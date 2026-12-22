@@ -26,7 +26,9 @@ Parked 2026-07-04 for the scad-rs pivot — the workflow tool works and stays in
 - **5.1 / 5.3 parent validation gates** — children all done; the parent tick awaits a deliberate exit validation pass (deferred 2026-07-04)
 - **6.1 render engine** (parallel targets + thumbnails + N/M progress) — the DAG engine; scad-rs makes it deeply instrumentable, revisit after G
 - **6.4 embedded magnets** (split around cavities + pause-at-layer)
-- **6.5 Bambu 3mf settings embedding** (adopt only if clean)
+- **6.5 Bambu 3mf settings embedding** (adopt only if clean) — TH (2026-10) did the printer + plate half: every export carries a real save's project config. What's left is per-object settings, AMS mapping and magnet pauses.
+- **Watch Bambu Studio releases from sustain.yml (report-only)** — Bambu changed its 3mf loader twice under us (TH: the 2.8.2.60 gate; 2.0–2.7.0's `filament_colour` deref). A new Bambu tag should trigger `tests/bambu_cli.rs` against it, the way BOSL2/OpenSCAD bumps trigger the corpus.
+- **A user-level printers.toml** (`~/.config/fab-scad/printers.toml`) between the CWD walk and the built-ins — the skeptic pass on TH: a Finder-launched app now lands on the built-in H2C even when the repo's default is another printer. TH makes that visible in every export's status; this would make it configurable.
 - **6.6 demote import() crutch** to freeze-source-once; DAG resolver as fallback
 - **17.6 GUI auto-on-open rotate-to-fit** — deferred from 17.6 on 2026-07-04
 - **18.9 crates.io publish** — now as GPL-2.0-or-later post-relicense; dry-run was clean at 103KiB — deferred from 18.9 on 2026-07-04

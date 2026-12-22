@@ -23,8 +23,9 @@ const AXIS: [&str; 3] = ["RIGHT", "BACK", "UP"];
 /// Slice IN-PROCESS via the Manifold kernel — `fab slice`'s one and only path (W.3.30 retired the old
 /// OpenSCAD scad-driver). fab's OWN kernel renders the base model to a `Solid` (the shared render core),
 /// then import, slice, connectors and export all happen in-process (no per-piece spawn, no OpenSCAD).
-/// `plate = Some((bed, gap))` bin-packs the pieces onto `bed`-sized plates and writes a Bambu 3mf (U.3.14
-/// Phase E); `None` fans each piece by its slab index × `spread` and writes one merged STL.
+/// `plate = Some((target, bed, gap))` bin-packs the pieces onto the target printer's plates (`bed` only
+/// narrows its packing area) and writes a Bambu 3mf (U.3.14 Phase E, TH.5); `None` fans each piece by
+/// its slab index × `spread` and writes one merged STL.
 #[cfg(all(feature = "kernel", feature = "native"))]
 pub fn slice_part_kernel(
     source: &Path,
@@ -32,7 +33,7 @@ pub fn slice_part_kernel(
     spec: &Slicing,
     spread: f64,
     out_dir: &Path,
-    plate: Option<([f64; 2], f64)>,
+    plate: Option<(&crate::bambu::BambuTarget, [f64; 2], f64)>,
 ) -> Result<PathBuf> {
     std::fs::create_dir_all(out_dir).with_context(|| format!("creating {}", out_dir.display()))?;
     let stem = source
@@ -52,11 +53,11 @@ pub fn slice_part_kernel(
     }
 
     match plate {
-        Some((bed, gap)) => {
+        Some((target, bed, gap)) => {
             let mut to_place = Vec::new();
             collect_plate_pieces(&pieces, spec, &mut to_place);
             let out = out_dir.join(format!("{stem}.3mf"));
-            crate::bambu::export_plates(&out, to_place, bed, bed, gap, None)?;
+            crate::bambu::export_plates(&out, to_place, target, bed, gap)?;
             Ok(out)
         }
         None => {
@@ -116,8 +117,8 @@ type PartPieces = (Slicing, Vec<([usize; 3], Solid)>);
 /// split needs the evaluated tree (not one OpenSCAD-rendered whole mesh), so this is the scad-rs eval
 /// path: evaluate `source` → [`build_geo_parts`] → bind each `[[slicing.part]]` block to a part via
 /// [`resolve_part`] → `slice_solid` that part with its OWN cuts/connectors. A part with no block stays
-/// whole (one piece). `plate = Some((bed, gap))` bin-packs the pieces onto `bed`-sized plates (a 3mf,
-/// Phase E); `None` fans each by its slab index × `spread` to one merged STL — same shape as
+/// whole (one piece). `plate = Some((target, bed, gap))` bin-packs the pieces onto the target's plates
+/// (a 3mf, Phase E); `None` fans each by its slab index × `spread` to one merged STL — same shape as
 /// [`slice_part_kernel`]. An unresolvable block is a hard error (a silent mis-slice is worse); a name
 /// that misses but resolves by index WARNS.
 #[cfg(all(feature = "kernel", feature = "native"))]
@@ -127,7 +128,7 @@ pub fn slice_model_parts(
     spec: &Slicing,
     spread: f64,
     out_dir: &Path,
-    plate: Option<([f64; 2], f64)>,
+    plate: Option<(&crate::bambu::BambuTarget, [f64; 2], f64)>,
 ) -> Result<PathBuf> {
     use crate::backend::{ManifoldBackend, build_geo_parts, part_names, resolve_part};
 
@@ -207,7 +208,7 @@ pub fn slice_model_parts(
     }
 
     match plate {
-        Some((bed, gap)) => {
+        Some((target, bed, gap)) => {
             // Bed-pack: orient each piece (per component) by its part's spec, co-pack all parts' pieces.
             let mut to_place = Vec::new();
             for (part_spec, pieces) in &sliced {
@@ -215,7 +216,7 @@ pub fn slice_model_parts(
             }
             anyhow::ensure!(!to_place.is_empty(), "slice produced no pieces");
             let out = out_dir.join(format!("{stem}.3mf"));
-            crate::bambu::export_plates(&out, to_place, bed, bed, gap, None)?;
+            crate::bambu::export_plates(&out, to_place, target, bed, gap)?;
             Ok(out)
         }
         None => {
@@ -777,14 +778,16 @@ mod tests {
             "non-trivial STL"
         );
 
-        // --3mf plate: same parts bin-packed onto a bed → a 3mf (Phase E). 256mm bed fits both pieces.
+        // --3mf plate: same parts bin-packed onto the default printer's plates → a 3mf (Phase E, TH.5).
+        // A 256mm bed (inside the H2C's 300 reach) fits both pieces.
+        let h2c = crate::printers::resolve(None, None).unwrap();
         let out3mf = slice_model_parts(
             &src,
             &[],
             &spec,
             0.0,
             &dir.join("out"),
-            Some(([256.0, 256.0], 5.0)),
+            Some((h2c.bambu().unwrap(), [256.0, 256.0], 5.0)),
         )
         .unwrap();
         assert_eq!(out3mf.extension().unwrap(), "3mf");

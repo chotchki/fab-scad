@@ -1425,8 +1425,8 @@ pub(crate) fn seat_fresh_parts(
 ) {
     if let Some(cfg) = pending.0.take() {
         config::apply_blocks(&mut new, &cfg.parts);
-        // The web has no printers.toml, so the .scad's fab:config IS the bed AND plate source there
-        // (W.3.8), which is why this slaves the export plate to the bed (set_configured_bed).
+        // The model's fab:config bed narrows where pieces pack (W.3.8); the plate stays the printer's
+        // own (TH.6), so a saved bed can't drag the export grid off Bambu's.
         if let Some(p) = cfg.printer {
             scene.set_configured_bed([p.bed[0] as f32, p.bed[1] as f32, p.bed[2] as f32]);
         }
@@ -2240,7 +2240,7 @@ mod tests {
             source: None,
             stl: None,
             bed: [256.0; 3],
-            plate: [256.0; 2],
+            printer: crate::scene::builtin_printer(),
             root: None,
             tmp: tmp.to_path_buf(),
             reslice_on_start: false,

@@ -109,8 +109,9 @@ pub(crate) fn apply_blocks(parts: &mut [Part], blocks: &[PartSlicing]) {
 
 /// The per-model PRINTER a `fab:config` block declares (W.3.8+, the wasm dogfooding path): the model
 /// records the bed it was sliced for, so it round-trips a printer size where there's no `printers.toml`
-/// (the browser) — and, once set, wins over `printers.toml` on desktop too. `bed` is [x,y,z] (the plan
-/// needs z for tall parts); the Bambu-export plate footprint just tracks the bed's x/y.
+/// (the browser) — and, once set, wins over `printers.toml`'s bed on desktop too. `bed` is [x,y,z] (the
+/// plan needs z for tall parts). It only narrows where pieces pack: the Bambu export's plate is always
+/// the target printer's own (TH.6), because Bambu replaces a project's plate with its printer's.
 #[derive(serde::Serialize, serde::Deserialize, Clone, Copy, Debug, PartialEq)]
 pub(crate) struct PrinterCfg {
     pub(crate) bed: [f64; 3],

@@ -130,9 +130,10 @@ mesh-io = ["geometry", "dep:zip", "dep:serde_json"]
 # scaffolding, the smoke sweep, and the CLI-only deps. `--no-default-features` is the wasm32-safe
 # core — pure geometry/slicing/spec logic, no process spawn, no network.
 # fab-lang (the scad-rs evaluator) ALONE — the geometry backend + its miri interface test need `Mesh`
-# without the OS-heavy native deps (reqwest/clap/rayon choke miri). `native` implies it.
+# without the OS-heavy native deps (reqwest/clap/rayon choke miri). `native` implies it, and
+# `mesh-io` too: every CLI verb that picks a printer resolves it against the Bambu templates (TH.4).
 geometry = ["dep:fab-lang"]
-native = ["dep:reqwest", "dep:clap", "dep:rayon", "dep:fab-gen", "geometry"]
+native = ["dep:reqwest", "dep:clap", "dep:rayon", "dep:fab-gen", "geometry", "mesh-io"]
 
 [dependencies]
 # scad-rs, our OpenSCAD reimplementation — the differential harness's OTHER engine (G.3.7). Pure

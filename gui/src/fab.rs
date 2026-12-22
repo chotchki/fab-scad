@@ -256,46 +256,36 @@ fn pieces_to_place(pieces: &[&PiecePrint], ups: &[[f64; 3]]) -> Vec<PieceToPlace
         .collect()
 }
 
-/// Export the print-oriented preview pieces as a Bambu multi-plate project `.3mf` at `out`. `ups[i]`
-/// is the resolved build-up for `pieces[i]` (auto-pick or the user's manual override). Bin-packs onto
-/// the fewest `bed`-sized plates, `gap` mm apart. Pure indexed-MESH work — no `Solid` — so it stays
-/// in-process; it's cheap enough to call inline on a click.
+/// Export the print-oriented preview pieces as a Bambu multi-plate project `.3mf` at `out` for
+/// `target`. `ups[i]` is the resolved build-up for `pieces[i]` (auto-pick or the user's manual
+/// override). Bin-packs onto the fewest of the target's plates within its reach narrowed by `bed`,
+/// `gap` mm apart. Pure indexed-MESH work — no `Solid` — so it stays in-process; it's cheap enough to
+/// call inline on a click.
 #[cfg(not(target_arch = "wasm32"))]
 pub fn export_plates(
     pieces: &[&PiecePrint],
     ups: &[[f64; 3]],
+    target: &bambu::BambuTarget,
     bed: [f64; 2],
-    plate: [f64; 2],
     gap: f64,
-    preset: Option<&fab_scad::printers::BambuPreset>,
     out: &Path,
 ) -> Result<bambu::ExportSummary> {
-    bambu::export_plates(out, pieces_to_place(pieces, ups), bed, plate, gap, preset)
+    bambu::export_plates(out, pieces_to_place(pieces, ups), target, bed, gap)
 }
 
 /// [`export_plates`] into MEMORY (W.3.13) — the browser delivery: same layout/pack/emit through
 /// `bambu::export_plates_to`, sunk into a `Cursor<Vec<u8>>` so the wasm app can hand the `.3mf`
-/// bytes to a Blob download (there is no fs to write "next to the source" in a browser). Compiled
-/// on native too (only the wasm export action CALLS it there → allow) so the unit test below covers
-/// the byte path without a browser.
-#[cfg_attr(not(target_arch = "wasm32"), allow(dead_code))]
+/// bytes to a Blob download (there is no fs to write "next to the source" in a browser). The
+/// windowed desktop Export builds its bytes here too, before its Save-As dialog runs off-thread.
 pub fn export_plates_bytes(
     pieces: &[&PiecePrint],
     ups: &[[f64; 3]],
+    target: &bambu::BambuTarget,
     bed: [f64; 2],
-    plate: [f64; 2],
     gap: f64,
-    preset: Option<&fab_scad::printers::BambuPreset>,
 ) -> Result<(bambu::ExportSummary, Vec<u8>)> {
     let mut sink = std::io::Cursor::new(Vec::new());
-    let sum = bambu::export_plates_to(
-        &mut sink,
-        pieces_to_place(pieces, ups),
-        bed,
-        plate,
-        gap,
-        preset,
-    )?;
+    let sum = bambu::export_plates_to(&mut sink, pieces_to_place(pieces, ups), target, bed, gap)?;
     Ok((sum, sink.into_inner()))
 }
 
@@ -305,10 +295,10 @@ pub fn export_plates_bytes(
 pub fn copack_summary(
     pieces: &[&PiecePrint],
     ups: &[[f64; 3]],
-    bed: [f64; 2],
+    layout: &fab_scad::pack::PlateLayout,
     gap: f64,
 ) -> Result<bambu::ExportSummary> {
-    bambu::pack_summary(&pieces_to_place(pieces, ups), bed, gap)
+    bambu::pack_summary(&pieces_to_place(pieces, ups), layout, gap)
 }
 
 #[cfg(test)]
@@ -368,18 +358,39 @@ mod tests {
             mesh: tet(),
             up: [0.0, 0.0, 1.0],
         };
-        let (sum, bytes) = export_plates_bytes(
-            &[&piece],
-            &[[0.0, 0.0, 1.0]],
-            [256.0, 256.0],
-            [256.0, 256.0],
-            5.0,
-            None,
-        )
-        .expect("one tet packs onto one plate");
+        let printer = crate::scene::builtin_printer().unwrap();
+        let target = printer.bambu().unwrap();
+        let (sum, bytes) =
+            export_plates_bytes(&[&piece], &[[0.0, 0.0, 1.0]], target, [256.0, 256.0], 5.0)
+                .expect("one tet packs onto one plate");
         assert_eq!(sum.pieces, 1);
         assert_eq!(sum.plates, 1);
         assert!(bytes.len() > 200, "a real 3mf zip, not a stub");
         assert_eq!(&bytes[..2], b"PK", "3mf is a zip container");
+
+        // TH.6: the web's byte path and the desktop's file path write the SAME project, and it names
+        // the built-in H2C.
+        let out = std::env::temp_dir().join(format!("fab_gui_bytes_{}.3mf", std::process::id()));
+        export_plates(
+            &[&piece],
+            &[[0.0, 0.0, 1.0]],
+            target,
+            [256.0, 256.0],
+            5.0,
+            &out,
+        )
+        .unwrap();
+        assert_eq!(
+            std::fs::read(&out).unwrap(),
+            bytes,
+            "file and byte paths diverge"
+        );
+        // The writer stores entries uncompressed, so the config's text is in the bytes as written.
+        let want: &[u8] = b"\"printer_model\": \"Bambu Lab H2C\"";
+        assert!(
+            bytes.windows(want.len()).any(|w| w == want),
+            "no H2C printer_model"
+        );
+        let _ = std::fs::remove_file(&out);
     }
 }

@@ -233,7 +233,10 @@ A workflow-layer (`fab`) concern, distinct from slicing:
   per-object metadata already set.
 - **Bambu settings in the 3mf.** The aspiration from print-settings above: bake
   plate/material/pause into the exported 3mf so printing is one click. Needs investigation
-  of Bambu's 3mf extensions — flagged as an unknown, not a commitment.
+  of Bambu's 3mf extensions — flagged as an unknown, not a commitment. (Half settled by TH,
+  2026-10: the export carries a real Bambu save's printer/process/filament config, so Bambu
+  opens it as a project on the right printer with every plate. Per-object settings and
+  pauses are still the unknown.)
 
 ### Backup topology
 

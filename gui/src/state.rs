@@ -9,8 +9,10 @@ pub(crate) const SPREAD: f64 = 50.0;
 pub(crate) struct SceneCfg {
     pub(crate) source: Option<PathBuf>, // .scad source (sliceable, preferred)
     pub(crate) stl: Option<PathBuf>,    // .stl to display directly (when there's no source)
-    pub(crate) bed: [f32; 3], // usable build volume [x,y,z] — pieces pack within x/y (extruder reach), z bounds tall parts
-    pub(crate) plate: [f32; 2], // real plate size for the Bambu export grid/printable_area (≥ bed x/y)
+    pub(crate) bed: [f32; 3], // configured build volume [x,y,z] — narrows where pieces pack (never past the printer's reach), z bounds tall parts
+    /// The target printer (TH.6): the nearest `printers.toml` on desktop, else the built-in default. Its
+    /// plate is the Bambu export's grid; `Err` carries why there is none (only a broken build).
+    pub(crate) printer: Result<fab_scad::printers::Target, String>,
     pub(crate) root: Option<PathBuf>, // workspace root, for OPENSCADPATH
     // Scratch dir for rendered/sliced STLs. Unread on wasm since W.3.13 (the .3mf export downloads
     // instead of writing to a tmp path), but the field stays: SceneCfg is the ONE boot config both
@@ -23,14 +25,27 @@ pub(crate) struct SceneCfg {
 
 impl SceneCfg {
     /// Set the build volume from an EXPLICIT config — a model's `fab:config` printer or the Parts-tab
-    /// X/Y/Z fields — and SLAVE the Bambu export plate to its x/y. The web has no separate real-plate
-    /// source (no printers.toml), so the bed the user configured IS the plate: this keeps the exported
-    /// `.3mf`'s `printable_area`/grid matching that bed (the W.3.8 web dogfood path). Native BOOT reads
-    /// `printers.toml` directly (its real plate can exceed the reachable bed) and never routes here, so
-    /// an un-configured desktop print keeps its true plate + preset.
+    /// X/Y/Z fields. It only narrows where pieces pack: the plate stays the printer's own (TH.6). It used
+    /// to slave the export plate to this bed (W.3.8, when the web had no real plate), which wrote a plate
+    /// Bambu then replaced with the printer's, misbinning every piece past plate 0.
     pub(crate) fn set_configured_bed(&mut self, bed: [f32; 3]) {
         self.bed = bed;
-        self.plate = [bed[0], bed[1]];
+    }
+
+    /// The Bambu target exports write for, or why there is none.
+    pub(crate) fn bambu(&self) -> Result<&fab_scad::bambu::BambuTarget, String> {
+        self.printer
+            .as_ref()
+            .map_err(Clone::clone)?
+            .bambu()
+            .map_err(|e| format!("{e:#}"))
+    }
+
+    /// The plate grid + packing area the print preview, the co-pack summary and every export share
+    /// (TH.6): the printer's plate, packed within its reach narrowed by the configured bed.
+    pub(crate) fn layout(&self) -> Result<fab_scad::pack::PlateLayout, String> {
+        let bed = [self.bed[0] as f64, self.bed[1] as f64];
+        Ok(self.bambu()?.layout(bed))
     }
 }
 
@@ -996,7 +1011,7 @@ mod tests {
                 source: None,
                 stl: None,
                 bed: BED,
-                plate: [256.0; 2],
+                printer: crate::scene::builtin_printer(),
                 root: None,
                 tmp: std::env::temp_dir(),
                 reslice_on_start: false,

@@ -17,6 +17,9 @@ The story of WHY (and why the JIT I built for it barely earned its keep) is in
 - **[Manifold](https://github.com/elalish/manifold)** — Elalish's CSG kernel, which I PORTED to Rust
   (`manifold/`) so I could parallelize it deterministically and ship it to WASM with no C++ toolchain.
   None of the hard geometry math is mine — I re-typed it into a language I could thread everywhere.
+- **[Bambu Studio](https://github.com/bambulab/BambuStudio)** — the slicer the plates export targets. The
+  project config every export carries is one Bambu Studio WROTE (a real "Save Project", vendored as data
+  under `src/bambu_templates/` with its provenance; Bambu Studio is AGPL-3.0).
 
 ## What it is now
 
@@ -69,7 +72,8 @@ kernel gets its `SharedArrayBuffer`: `python3 packaging/web/dev-server.py gui/we
 
 **The `fab` CLI** is the headless twin:
 
-- `fab make <model>` — the one-shot: render → auto-slice → auto-connect → orient → pack → Bambu `.3mf`.
+- `fab make <model>` — the one-shot: render → auto-slice → auto-connect → orient → pack → Bambu `.3mf`,
+  for `printers.toml`'s printer (or `--printer`), else the built-in Bambu Lab H2C.
 - `fab render <file> [--engine scad-rs] [--all] [--check]` — render (defaults to the OpenSCAD oracle;
   `--engine scad-rs` for the in-process pure-Rust path; `--check` doubles a render as a differential
   datapoint; `--all` sweeps the project with an incremental cache).

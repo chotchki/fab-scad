@@ -24,6 +24,10 @@ mod geo_hash;
 // the wasm app for in-process co-pack + export (W.3.4). `kernel` implies `mesh-io`, so native is unchanged.
 #[cfg(feature = "mesh-io")]
 pub mod bambu;
+// The vendored Bambu Studio project-config templates the writer emits verbatim (TH.1) — `serde_json`
+// parsing, so it rides `mesh-io` with `bambu`.
+#[cfg(feature = "mesh-io")]
+pub mod bambu_template;
 // Standard 3MF (core + basematerials color) whole-model writer — the web save-back's mesh variant
 // (W.5). Mesh-only (no Solid), so it rides `mesh-io` like `bambu`, reachable on the wasm worker.
 #[cfg(feature = "mesh-io")]

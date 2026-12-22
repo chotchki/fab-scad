@@ -420,38 +420,70 @@ pub(crate) fn build_mesh(s: &stl::StlMesh) -> Mesh {
     .with_inserted_indices(Indices::U32((0..n).collect()))
 }
 
-/// The default printer, read from the nearest printers.toml (walking up from CWD) via the shared lib.
-fn load_default_printer() -> Option<fab_scad::printers::Printer> {
-    let mut dir = std::env::current_dir().ok()?;
-    loop {
-        let toml = dir.join("printers.toml");
+/// The target printer (TH.6): the nearest `printers.toml` walking up from the CWD (a dev run inside the
+/// repo), else the built-in default. A Finder-launched `.app` starts in `/` and the web has no CWD, so
+/// both land on the built-in, which is the point: before TH they exported a config naming no printer,
+/// and Bambu 2.8.2 dropped its plates. A broken `printers.toml` warns and falls back, it doesn't block.
+pub(crate) fn resolve_printer() -> Result<fab_scad::printers::Target, String> {
+    resolve_printer_from(std::env::current_dir().ok())
+}
+
+/// [`resolve_printer`] walking up from `start` (testable without touching the process CWD).
+pub(crate) fn resolve_printer_from(
+    start: Option<PathBuf>,
+) -> Result<fab_scad::printers::Target, String> {
+    let mut dir = start;
+    while let Some(d) = dir {
+        let toml = d.join("printers.toml");
         if toml.exists() {
-            let printers = fab_scad::printers::load(&toml).ok()?;
-            return fab_scad::printers::select(&printers, None).ok().cloned();
+            match fab_scad::printers::resolve_toml(Some(&toml), None) {
+                Ok(t) => return Ok(t),
+                Err(e) => {
+                    warn!("{}: {e:#} — using the built-in printer", toml.display());
+                    break;
+                }
+            }
         }
-        if !dir.pop() {
-            return None;
-        }
+        dir = d.parent().map(Path::to_path_buf);
     }
+    builtin_printer()
 }
 
-/// The default printer's `(usable bed, real plate size)`. `bed` is what pieces pack within (extruder
-/// reach); `plate` is the real plate size the Bambu export grid/`printable_area` uses (= `bed` unless
-/// printers.toml sets a larger `plate`, e.g. the H2D 350).
-pub(crate) fn bed_size() -> Option<([f64; 3], [f64; 3])> {
-    load_default_printer().map(|p| (p.bed, p.plate))
-}
-
-/// The default printer's Bambu preset ids (printer/process/filament names) for a prompt-free `.3mf`
-/// import — `None` when printers.toml has no `[printer.bambu]` block (the writer falls back to a
-/// minimal config that still loads the plates but shows the "customized presets" prompt).
-pub(crate) fn default_bambu_preset() -> Option<fab_scad::printers::BambuPreset> {
-    load_default_printer().and_then(|p| p.bambu)
+/// The built-in default printer (the H2C), with no `printers.toml` consulted.
+pub(crate) fn builtin_printer() -> Result<fab_scad::printers::Target, String> {
+    fab_scad::printers::resolve(None, None).map_err(|e| format!("{e:#}"))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// TH.6: a launch with no printers.toml above it (Finder starts a `.app` in `/`) targets the
+    /// built-in H2C; one found above wins; a broken one falls back instead of blocking.
+    #[test]
+    fn the_printer_comes_from_printers_toml_else_the_builtin() {
+        let base = std::env::temp_dir().join(format!("fab_gui_printer_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&base);
+        let deep = base.join("models/thing");
+        std::fs::create_dir_all(&deep).unwrap();
+        let h2c = resolve_printer_from(Some(deep.clone())).unwrap();
+        assert_eq!((h2c.name.as_str(), h2c.bed), ("H2C", [300.0, 320.0, 325.0]));
+
+        std::fs::write(
+            base.join("printers.toml"),
+            "[[printer]]\nname = \"Mine\"\nbed = [200, 200, 200]\n[printer.bambu]\ntemplate = \"H2C-0.4\"\n",
+        )
+        .unwrap();
+        let mine = resolve_printer_from(Some(deep.clone())).unwrap();
+        assert_eq!(
+            (mine.name.as_str(), mine.bed),
+            ("Mine", [200.0, 200.0, 200.0])
+        );
+
+        std::fs::write(base.join("printers.toml"), "[[printer]]\nname = 7\n").unwrap();
+        assert_eq!(resolve_printer_from(Some(deep)).unwrap().name, "H2C");
+        let _ = std::fs::remove_dir_all(&base);
+    }
 
     /// How many frames the primary `Window` read as changed — what bevy_winit's `set_title` keys on.
     #[derive(Resource, Default)]

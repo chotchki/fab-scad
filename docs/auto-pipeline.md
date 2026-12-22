@@ -34,9 +34,15 @@ produce the same plan, there is no logic mirrored per skin.
    the bed (most stable, best adhesion, lowest print — a slab lies flat instead of standing tall).
 4. **pack** (`pack`) — bin-pack the oriented footprints onto the fewest bed-sized plates (FFDH shelf,
    90° rotation), by bounding box.
-5. **export** (`bambu`) — write the multi-plate project (see `docs/` research notes for the format
-   gotchas: the `Application=BambuStudio-` recognition gate, and POSITIONAL plate binding — pieces
-   are placed on Bambu's global plate grid so the importer bins them right).
+5. **export** (`bambu`) — write the multi-plate project for the TARGET printer (`printers::resolve`: a
+   found `printers.toml`, else the built-in H2C — so the installed app, the web and a bare `fab make`
+   all name a real printer). The project config is a real Bambu Studio "Save Project" config, vendored
+   byte for byte (`src/bambu_templates/`), because Bambu 2.8.2 drops the plates of any config that
+   doesn't name a Bambu printer, and the hand-assembled one broke twice. Pieces sit on Bambu's plate
+   grid for the printer's OWN plate (Bambu bins by position and swaps in its printer's plate size),
+   inside the area every nozzle reaches. The gotchas, with Bambu source lines, live in
+   `src/bambu.rs`'s module doc; the behavior contract is the `export/bambu-3mf` spec; the opt-in
+   `tests/bambu_cli.rs` round-trips every printer through the real Bambu CLI.
 
 ## Two front-ends, one brain
 

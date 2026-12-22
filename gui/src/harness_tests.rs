@@ -67,7 +67,7 @@ fn harness() -> App {
             source: None,
             stl: None,
             bed: [256.0; 3],
-            plate: [256.0; 2],
+            printer: crate::scene::builtin_printer(),
             root: None,
             tmp: std::env::temp_dir().join("fab-gui-test"),
             reslice_on_start: false,

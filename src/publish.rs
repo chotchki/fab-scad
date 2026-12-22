@@ -268,9 +268,41 @@ pub fn upload_model(
     publish(&client, &project)
 }
 
+/// The `<stem>-plates.3mf` beside `model` worth attaching to a publish (TH.7): `Ok(Some)` when it's
+/// there AND non-empty, `Ok(None)` when there's none, `Err` naming an EMPTY one, which is skipped. An
+/// empty plates file is what a failed `fab make` used to leave behind, and it would upload as a broken
+/// download.
+pub fn plates_beside(model: &Path) -> std::result::Result<Option<std::path::PathBuf>, String> {
+    let Some(stem) = model.file_stem() else {
+        return Ok(None);
+    };
+    let plates = model.with_file_name(format!("{}-plates.3mf", stem.to_string_lossy()));
+    match std::fs::metadata(&plates) {
+        Ok(m) if m.len() == 0 => Err(format!("skipped empty plates file {}", plates.display())),
+        Ok(_) => Ok(Some(plates)),
+        Err(_) => Ok(None),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_a_non_empty_plates_file_rides_a_publish() {
+        let dir = std::env::temp_dir().join(format!("publish_plates_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let model = dir.join("door.scad");
+        assert_eq!(plates_beside(&model), Ok(None));
+        let plates = dir.join("door-plates.3mf");
+        std::fs::write(&plates, b"").unwrap();
+        let e = plates_beside(&model).unwrap_err();
+        assert!(e.contains("skipped empty plates file"), "{e}");
+        std::fs::write(&plates, b"PK\x03\x04").unwrap();
+        assert_eq!(plates_beside(&model), Ok(Some(plates)));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 
     #[test]
     fn upload_response_reads_the_ref_field() {

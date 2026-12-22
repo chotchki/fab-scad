@@ -226,9 +226,12 @@ pub(crate) fn publish_kick(
     };
     let cover_png = out_dir.join(format!("{stem}-cover.png"));
     // The printable plate .3mf, if `fab make` / the Export tab left one beside the source (best-effort; a
-    // staged buffer sits in the scratch dir with no sibling plate, so this is None there).
-    let plates = src.with_file_name(format!("{stem}-plates.3mf"));
-    let plates = plates.exists().then_some(plates);
+    // staged buffer sits in the scratch dir with no sibling plate, so this is None there). An empty one
+    // is skipped and logged (TH.7).
+    let plates = fab_scad::publish::plates_beside(&src).unwrap_or_else(|skipped| {
+        warn!("publish: {skipped}");
+        None
+    });
 
     let root = scene
         .root

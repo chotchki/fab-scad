@@ -56,6 +56,63 @@ pub fn plate_origin(p: usize, cols: usize, bed: [f64; 2]) -> [f64; 2] {
     [col as f64 * bed[0] * 1.2, -(row as f64) * bed[1] * 1.2]
 }
 
+/// An axis-aligned rectangle on a plate, in mm from the plate's front-left corner.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Rect {
+    pub min: [f64; 2],
+    pub max: [f64; 2],
+}
+
+impl Rect {
+    pub fn size(&self) -> [f64; 2] {
+        [self.max[0] - self.min[0], self.max[1] - self.min[1]]
+    }
+
+    /// The overlap of two rectangles; `None` unless it has positive area.
+    pub fn intersect(&self, o: &Rect) -> Option<Rect> {
+        let min = [self.min[0].max(o.min[0]), self.min[1].max(o.min[1])];
+        let max = [self.max[0].min(o.max[0]), self.max[1].min(o.max[1])];
+        (max[0] > min[0] && max[1] > min[1]).then_some(Rect { min, max })
+    }
+}
+
+/// Where plates tile and where on each plate pieces may go (TH.3). `plate` is the printer's printable
+/// area: Bambu strides its plate grid on the area of the printer the project names, overriding the
+/// file's, so a hand-typed bed here misbins every piece past plate 0. `pack` is where pieces go on
+/// each plate: the area every nozzle reaches, narrowed (never widened) by a configured bed and
+/// anchored at the reach's front-left corner, so Bambu's auto filament-to-nozzle mapping can't strand
+/// a piece outside its nozzle.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct PlateLayout {
+    pub plate: [f64; 2],
+    pub pack: Rect,
+}
+
+impl PlateLayout {
+    pub fn new(plate: [f64; 2], reach: Rect, bed: [f64; 2]) -> PlateLayout {
+        let [rw, rh] = reach.size();
+        PlateLayout {
+            plate,
+            pack: Rect {
+                min: reach.min,
+                max: [reach.min[0] + bed[0].min(rw), reach.min[1] + bed[1].min(rh)],
+            },
+        }
+    }
+
+    /// The `[x, y]` extent [`pack`] packs into.
+    pub fn pack_size(&self) -> [f64; 2] {
+        self.pack.size()
+    }
+
+    /// World-space front-left corner of plate `p`'s packing area: where a [`Placement`]'s (0, 0)
+    /// lands. `cols` comes from [`grid_cols`].
+    pub fn pack_origin(&self, p: usize, cols: usize) -> [f64; 2] {
+        let [ox, oy] = plate_origin(p, cols, self.plate);
+        [ox + self.pack.min[0], oy + self.pack.min[1]]
+    }
+}
+
 /// Pack `items` onto the fewest `bed` = `[width_x, depth_y]` (mm) plates, allowing 90° rotation and
 /// leaving `gap` mm of spacing between pieces. Returns a `Placement` per item, index-aligned with
 /// `items`. Errors if any single item can't fit one bed even alone.

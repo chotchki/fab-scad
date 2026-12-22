@@ -280,12 +280,15 @@ fn export(
     gap: f64,
 ) -> Result<Response> {
     let base = rotated_union(objects)?;
+    // The worker has no printers.toml: the built-in default printer, its pack area narrowed by `bed`.
+    let printer = crate::printers::resolve(None, None)?;
     let mut buf = std::io::Cursor::new(Vec::new());
     let sum = auto::make_planned(
         base,
         cuts,
         connectors.iter().map(Connector::from).collect(),
         bed,
+        printer.bambu()?,
         &mut buf,
         gap,
     )?;

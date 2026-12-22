@@ -126,7 +126,8 @@ pub(crate) use geom_wasm::GeomPool;
 /// build enters through a `#[wasm_bindgen(start)]` on the canvas instead (W.3.2), not here.
 pub fn native_entry() {
     let args: Vec<String> = std::env::args().skip(1).collect();
-    let (bed, plate) = bed_size().unwrap_or(([256.0; 3], [256.0; 3]));
+    let printer = scene::resolve_printer();
+    let bed = printer.as_ref().map(|t| t.bed).unwrap_or([256.0; 3]);
     // Absolute, so the document's home (what Save writes, what the status names) doesn't hang off cwd.
     let source = launch_source(&args).map(|p| launch_absolute(&p));
     // Prefer the OPENED MODEL's location for the workspace root over cwd (W.3.21): a double-clicked
@@ -145,7 +146,7 @@ pub fn native_entry() {
         source,
         stl: args.iter().find(|a| a.ends_with(".stl")).map(PathBuf::from),
         bed: [bed[0] as f32, bed[1] as f32, bed[2] as f32],
-        plate: [plate[0] as f32, plate[1] as f32],
+        printer,
         root,
         tmp: std::env::temp_dir().join("fab-gui"),
         reslice_on_start: args.iter().any(|a| a == "--reslice"),
@@ -229,12 +230,16 @@ fn flag_value(args: &[String], flag: &str) -> Option<String> {
 #[wasm_bindgen::prelude::wasm_bindgen(start)]
 pub fn start() {
     console_error_panic_hook::set_once();
+    // No printers.toml on the web: the built-in printer (TH.6), its usable volume the starting bed, which
+    // a model's fab:config narrows.
+    let printer = scene::builtin_printer();
+    let bed = printer.as_ref().map(|t| t.bed).unwrap_or([256.0; 3]);
     run_windowed(
         SceneCfg {
             source: None,
             stl: None,
-            bed: [256.0, 256.0, 256.0], // web has no printers.toml — a sane default the model's fab:config overrides
-            plate: [256.0, 256.0],
+            bed: [bed[0] as f32, bed[1] as f32, bed[2] as f32],
+            printer,
             root: None,
             tmp: PathBuf::from("/tmp/fab-gui"),
             reslice_on_start: false,

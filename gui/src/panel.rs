@@ -1049,8 +1049,9 @@ pub(crate) fn panel_ui(
                             }
                         });
                         if bed != scene.bed {
-                            // Slaves the export plate to the new bed. Unsaved via the config
-                            // fingerprint (TG.1) — no `editor.dirty` patch for a file switch to erase.
+                            // Narrows where pieces pack; the plate stays the printer's (TH.6).
+                            // Unsaved via the config fingerprint (TG.1) — no `editor.dirty` patch
+                            // for a file switch to erase.
                             scene.set_configured_bed(bed);
                         }
                     }

@@ -3,3 +3,8 @@
 # needs unix-only dev tools. build.rs also normalizes CRLF on read; this stops the mangling at
 # the source.
 gui/assets/fonts/.subset-stamp -text
+
+# The Bambu project-config templates are emitted into every plates .3mf BYTE FOR BYTE (TH.1), and
+# `bambu_template`'s test compares the embedded bytes to the file: a CRLF checkout on the Windows
+# runner would ship a config Bambu never wrote.
+src/bambu_templates/*.json -text

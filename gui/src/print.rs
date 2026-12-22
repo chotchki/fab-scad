@@ -280,9 +280,18 @@ pub(crate) fn sync_orientation(
     // `pack::plate_origin`) — so the preview shows exactly the plate count + arrangement the export
     // writes and the panel's "N plates" text reports, not a private single-bed shelf-pack that only
     // ever drew one plate in a straight line.
-    let bed = [cfg.bed[0] as f64, cfg.bed[1] as f64]; // PACK within the usable bed
-    let plate_f = [cfg.plate[0], cfg.plate[1]]; // GRID/slab = the real plate size (matches the export)
-    let plate = [plate_f[0] as f64, plate_f[1] as f64];
+    // The SAME layout the export writes (TH.6): pack within the printer's reach narrowed by the
+    // configured bed, grid on the printer's own plate.
+    let layout = match cfg.layout() {
+        Ok(l) => l,
+        Err(e) => {
+            status.0 = format!("can't lay out plates: {e}");
+            return;
+        }
+    };
+    let bed = layout.pack_size();
+    let plate = layout.plate;
+    let plate_f = [plate[0] as f32, plate[1] as f32];
     let mut rots: Vec<Quat> = Vec::with_capacity(pieces.len());
     let mut foots: Vec<fab_scad::pack::Footprint> = Vec::with_capacity(pieces.len());
     let mut bb_z = 0.0_f32; // tallest tilted piece — frame for it
@@ -365,10 +374,10 @@ pub(crate) fn sync_orientation(
             rots[i]
         };
         let (qmin, _) = rotated_bounds(&pieces[i].1.mesh.positions, rot);
-        let [ox, oy] = fab_scad::pack::plate_origin(pl.plate, cols, plate);
+        let [cx, cy] = piece_corner(&layout, cols, pl);
         let t = Vec3::new(
-            (ox + pl.x) as f32 + shift.x - qmin.x,
-            (oy + pl.y) as f32 + shift.y - qmin.y,
+            cx as f32 + shift.x - qmin.x,
+            cy as f32 + shift.y - qmin.y,
             -qmin.z,
         );
         // HSL rainbow, retuned for the navy well: +25° phase steers pieces off the blue wedge (so a
@@ -520,9 +529,22 @@ pub(crate) fn export_plates_action(
             [u[0] as f64, u[1] as f64, u[2] as f64]
         })
         .collect();
-    let bed = [scene.bed[0] as f64, scene.bed[1] as f64]; // pack within the usable bed
-    let plate = [scene.plate[0] as f64, scene.plate[1] as f64]; // tile on the real plate grid
-    let preset = default_bambu_preset(); // names the presets so BambuStudio imports prompt-free
+    let bed = [scene.bed[0] as f64, scene.bed[1] as f64]; // narrows where pieces pack
+    // The printer the file names (TH.6): every export carries one, or says why it can't.
+    let target = match scene.bambu() {
+        Ok(t) => t,
+        Err(e) => {
+            status.0 = format!("export failed: {e}");
+            return;
+        }
+    };
+    // Which printer, and from where: a Finder-launched app takes the built-in while a repo run reads
+    // printers.toml, so the status says which one the file names.
+    let on = scene
+        .printer
+        .as_ref()
+        .map(|t| format!("{} ({})", t.name, t.source))
+        .unwrap_or_default();
     // Delivery splits per platform (W.3.13): native writes next to the source (BambuStudio opens it
     // from there); the browser has NO fs — the .3mf zips into memory and lands as a Blob download.
     // Same layout/pack/emit either way (`bambu::export_plates_to` under both).
@@ -542,10 +564,10 @@ pub(crate) fn export_plates_action(
                 Some(s) => s.with_file_name(&filename),
                 None => scene.tmp.join(&filename),
             };
-            match fab::export_plates(&refs, &ups, bed, plate, PLATE_GAP, preset.as_ref(), &out) {
+            match fab::export_plates(&refs, &ups, target, bed, PLATE_GAP, &out) {
                 Ok(sum) => {
                     status.0 = format!(
-                        "exported {} piece(s) on {} plate(s), {}% full -> {}",
+                        "exported {} piece(s) on {} plate(s) for {on}, {}% full -> {}",
                         sum.pieces,
                         sum.plates,
                         (sum.fill * 100.0).round() as i32,
@@ -564,14 +586,13 @@ pub(crate) fn export_plates_action(
             status.0 = "already exporting…".into();
             return;
         }
-        let (sum, bytes) =
-            match fab::export_plates_bytes(&refs, &ups, bed, plate, PLATE_GAP, preset.as_ref()) {
-                Ok(x) => x,
-                Err(e) => {
-                    status.0 = format!("export failed: {e:#}");
-                    return;
-                }
-            };
+        let (sum, bytes) = match fab::export_plates_bytes(&refs, &ups, target, bed, PLATE_GAP) {
+            Ok(x) => x,
+            Err(e) => {
+                status.0 = format!("export failed: {e:#}");
+                return;
+            }
+        };
         let summary = (sum.pieces, sum.plates, (sum.fill * 100.0).round() as i32);
         let dir = scene
             .source
@@ -591,7 +612,7 @@ pub(crate) fn export_plates_action(
             let path = handle.path();
             std::fs::write(path, &bytes).map_err(|e| format!("writing {}: {e}", path.display()))?;
             Ok(format!(
-                "exported {} piece(s) on {} plate(s), {}% full -> {}",
+                "exported {} piece(s) on {} plate(s) for {on}, {}% full -> {}",
                 summary.0,
                 summary.1,
                 summary.2,
@@ -607,10 +628,10 @@ pub(crate) fn export_plates_action(
         // with `plates.3mf` and `plates (1).3mf` in Downloads with nothing to tell them apart.
         let stem = project.doc_stem().unwrap_or_else(|| "model".into());
         let filename = format!("{stem}-plates.3mf");
-        match fab::export_plates_bytes(&refs, &ups, bed, plate, PLATE_GAP, preset.as_ref()) {
+        match fab::export_plates_bytes(&refs, &ups, target, bed, PLATE_GAP) {
             Ok((sum, bytes)) if crate::web_host::download_bytes(&filename, "model/3mf", &bytes) => {
                 status.0 = format!(
-                    "exported {} piece(s) on {} plate(s), {}% full -> {filename} downloaded",
+                    "exported {} piece(s) on {} plate(s) for {on}, {}% full -> {filename} downloaded",
                     sum.pieces,
                     sum.plates,
                     (sum.fill * 100.0).round() as i32,
@@ -623,9 +644,21 @@ pub(crate) fn export_plates_action(
     }
 }
 
+/// Where the print preview puts a packed piece's footprint min-corner (before centring the grid): the
+/// SAME world point the export writes as that piece's build item (TH.6), so the preview can't drift
+/// from the file Bambu bins.
+pub(crate) fn piece_corner(
+    layout: &fab_scad::pack::PlateLayout,
+    cols: usize,
+    pl: &fab_scad::pack::Placement,
+) -> [f64; 2] {
+    let [ox, oy] = layout.pack_origin(pl.plate, cols);
+    [ox + pl.x, oy + pl.y]
+}
+
 /// Co-pack the current print pieces into a Bambu multi-plate `.3mf` (bytes) for the web save-back's
 /// plate variant (W.3.18) — the same layout/pack/emit as the Export button, factored so `save_action`
-/// doesn't re-plumb the ref/ups + preset. `None` when nothing is staged yet (no pieces sliced/oriented)
+/// doesn't re-plumb the ref/ups + printer. `None` when nothing is staged yet (no pieces sliced/oriented)
 /// OR the pack fails: the plate is best-effort, it must never sink the mesh + source upload.
 #[cfg(target_arch = "wasm32")]
 pub(crate) fn plate_3mf_bytes(
@@ -643,17 +676,9 @@ pub(crate) fn plate_3mf_bytes(
         })
         .collect();
     let bed = [scene.bed[0] as f64, scene.bed[1] as f64];
-    let plate = [scene.plate[0] as f64, scene.plate[1] as f64];
-    fab::export_plates_bytes(
-        &refs,
-        &ups,
-        bed,
-        plate,
-        PLATE_GAP,
-        default_bambu_preset().as_ref(),
-    )
-    .ok()
-    .map(|(_, bytes)| bytes)
+    fab::export_plates_bytes(&refs, &ups, scene.bambu().ok()?, bed, PLATE_GAP)
+        .ok()
+        .map(|(_, bytes)| bytes)
 }
 
 /// Reactively recompute the co-pack preview summary (U.3.5) whenever the print pieces or their
@@ -686,6 +711,102 @@ pub(crate) fn estimate_copack(
             })
         })
         .unzip();
-    let bed = [scene.bed[0] as f64, scene.bed[1] as f64];
-    copack.summary = fab::copack_summary(&refs, &ups, bed, PLATE_GAP).ok();
+    copack.summary = scene
+        .layout()
+        .ok()
+        .and_then(|layout| fab::copack_summary(&refs, &ups, &layout, PLATE_GAP).ok());
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// An axis-aligned box as a preview mesh (unwelded triangles), min corner at the origin.
+    fn box_mesh(w: f32, d: f32, h: f32) -> fab_scad::stl::StlMesh {
+        let v = [
+            [0.0, 0.0, 0.0],
+            [w, 0.0, 0.0],
+            [w, d, 0.0],
+            [0.0, d, 0.0],
+            [0.0, 0.0, h],
+            [w, 0.0, h],
+            [w, d, h],
+            [0.0, d, h],
+        ];
+        let tris: [[usize; 3]; 12] = [
+            [0, 2, 1],
+            [0, 3, 2],
+            [4, 5, 6],
+            [4, 6, 7],
+            [0, 1, 5],
+            [0, 5, 4],
+            [1, 2, 6],
+            [1, 6, 5],
+            [2, 3, 7],
+            [2, 7, 6],
+            [3, 0, 4],
+            [3, 4, 7],
+        ];
+        let positions: Vec<[f32; 3]> = tris.iter().flat_map(|t| t.map(|i| v[i])).collect();
+        let normals = vec![[0.0f32, 0.0, 1.0]; positions.len()];
+        fab_scad::stl::StlMesh { positions, normals }
+    }
+
+    /// TH.6: across 8 plates (3 columns, rows into -Y), every piece's preview corner IS the build
+    /// item the export writes for it.
+    #[test]
+    fn preview_corners_are_the_exported_build_items() {
+        let printer = crate::scene::builtin_printer().unwrap();
+        let target = printer.bambu().unwrap();
+        let bed = [300.0, 320.0];
+        let layout = target.layout(bed);
+        let pieces: Vec<fab::PiecePrint> = (0..8)
+            .map(|_| fab::PiecePrint {
+                piece: [0, 0, 0],
+                comp: 0,
+                mesh: box_mesh(280.0, 290.0, 5.0),
+                up: [0.0, 0.0, 1.0],
+            })
+            .collect();
+        let refs: Vec<&fab::PiecePrint> = pieces.iter().collect();
+        let ups = vec![[0.0, 0.0, 1.0]; pieces.len()];
+        let (sum, bytes) = fab::export_plates_bytes(&refs, &ups, target, bed, PLATE_GAP).unwrap();
+        assert_eq!(sum.plates, 8);
+
+        // The writer stores entries uncompressed: its build items are readable straight off the bytes.
+        let text = String::from_utf8_lossy(&bytes);
+        let mut items: Vec<[f64; 2]> = text
+            .lines()
+            .filter(|l| l.contains("<item "))
+            .map(|l| {
+                let xf: Vec<f64> = l
+                    .split("transform=\"")
+                    .nth(1)
+                    .and_then(|r| r.split('"').next())
+                    .unwrap()
+                    .split_whitespace()
+                    .map(|v| v.parse().unwrap())
+                    .collect();
+                [xf[9], xf[10]]
+            })
+            .collect();
+
+        let foots = vec![fab_scad::pack::Footprint { w: 280.0, h: 290.0 }; pieces.len()];
+        let placements = fab_scad::pack::pack(&foots, layout.pack_size(), PLATE_GAP).unwrap();
+        let cols = fab_scad::pack::grid_cols(placements.len());
+        let mut corners: Vec<[f64; 2]> = placements
+            .iter()
+            .map(|pl| piece_corner(&layout, cols, pl))
+            .collect();
+        let by_pos = |a: &[f64; 2], b: &[f64; 2]| a.partial_cmp(b).unwrap();
+        items.sort_by(by_pos);
+        corners.sort_by(by_pos);
+        assert_eq!(items.len(), corners.len());
+        for (i, c) in items.iter().zip(&corners) {
+            assert!(
+                (i[0] - c[0]).abs() < 1e-6 && (i[1] - c[1]).abs() < 1e-6,
+                "export item {i:?} vs preview corner {c:?}"
+            );
+        }
+    }
 }

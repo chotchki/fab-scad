@@ -110,7 +110,7 @@
   - **GREEN 2026-10-16** after TH.12: `cargo test --test bambu_cli -- --ignored` on Bambu 2.8.2.61, 2 passed in 6.9 s.
     - Round trip: 15/15 (built-in H2C, built-in H2D, repo H2C, repo H2D, preset ids × 1/3/8 plates).
     - Profile cross-check: 10/10 (5 printers × the OTA'd `system/BBL` and the bundled seed).
-- [ ] TH.9 Hand check in the app (chotchki), recorded here.
+- [x] TH.9 Hand check in the app (chotchki), recorded here.
   - **On 2.8.2.61.**
     - Open a fresh `garage_door` export (H2C) with File > Open Project: no invalid-config dialog, 8 plates, each piece on its plate inside the reach.
     - Open one H2D export through `printers.toml`: same checks.
@@ -126,11 +126,14 @@
     - `garage_door-TH.3mf` came up on "Bambu Lab H2C", process "0.20mm Standard @BBL H2C", PLA Matte, both nozzles 0.4 Standard with the template's nozzle counts (1 and 6), and 7 plates with their pieces
     - `garage_door-TH-h2d.3mf` came up on "Bambu Lab H2D", process "0.20mm Standard @BBL H2D", PLA Matte, both nozzles 0.4 High Flow (the H2D template's `nozzle_volume_type`), and 7 plates with their pieces
     - the box above says 8 plates: that was the proof run's packing. These samples are 28 pieces on 7, in the file, in Bambu's CLI and now in the app
-    - NOT recorded yet, and a screenshot can't show either: whether anything popped on open (the invalid-config modal, or the "Switch now" prompt), and the second half of this box (upgrade Bambu Studio, re-run TH.8, open both again)
+    - **chotchki, 2026-12-22: "no errors"** on opening either file. That closes the 2.8.2.61 half of this box, and it is what v1.4.4 shipped on. The other half moves to TH.9a
   - `~/Desktop/garage_door-TH-preview.3mf` (hand-built from the proof run) is the pre-implementation sample.
     - **Opened on 2.8.2.61, 2026-10-15:** no invalid-config dialog; the project opened on "Bambu Lab H2C" with its process preset, and the plates showed their pieces.
     - A non-fatal Tips prompt appeared: "The currently connected printer 'Mordecai' is a Bambu Lab H2C model but not consistent with preset in project file … switch the preset first" (`try_sync_preset_with_connected_printer`). The template carries `extruder_nozzle_stats` ["Standard#1","Standard#6"] and `extruder_ams_count`.
     - **Pending:** whether "Switch now" keeps every plate's pieces (plates 07/08 were off-screen), and the control (does `bambu_dual_plate.3mf` itself show the prompt). If the control doesn't, a task is needed to neutralize the machine-state keys.
+- [ ] TH.9a What TH.9 left: the app on a NEWER Bambu Studio, and the connected-printer prompt.
+  - Upgrade Bambu Studio to the current release, re-run TH.8's CLI lane against it, and open both Desktop samples again. From 2.8.3.66 on the gate's message is a toast, which is easy to miss. Record the version and what showed.
+  - The "Switch now" Tips prompt (`try_sync_preset_with_connected_printer`) from the 10-15 preview open: "no errors" doesn't say whether it appeared this time, and both screenshots show AMS "Not installed", so the printer may not have been connected. Still open: does "Switch now" keep every plate's pieces, and does `bambu_dual_plate.3mf` itself raise it.
 - [x] TH.10 Docs and memory.
   - **Module doc.** `src/bambu.rs`'s three FACTs rewritten against 2.8.2: the gate (`Plater.cpp:303/320/8449`), geometric binning on the final printable area, the system preset overriding `printable_area`, the project options that aren't backfilled, and the version thresholds. Each with a file:line and the regression/relaxation commits (`83a950fb`, `926a61e1`).
   - **Comments.** The false "minimal config still loads the plates" claims in `src/printers.rs:24-28`, `:65`, `gui/src/scene.rs:445-447` and `printers.toml:10-12` are corrected.
@@ -150,4 +153,5 @@
     - Backlog: 6.5 amended; Bambu-release watch and a user-level printers.toml added. The "H2D template" line became TH.12 instead.
     - Memory: `bambu-studio-debug-playbook` (the how-to-debug-Bambu playbook; the facts themselves live in the repo now).
     - TH.12 updates the H2D lines (`printers.toml`, NOTICE) when it lands.
-- [ ] TH.11 Release: ships in `fab`, the desktop app (dmg/.app, `latest.json` to every installed app that checks), the Windows installer and the web bundle on the next `v*` tag, only on chotchki's word. hotchkiss.io's editor gets it when its pin moves.
+- [x] TH.11 Release: ships in `fab`, the desktop app (dmg/.app, `latest.json` to every installed app that checks), the Windows installer and the web bundle on the next `v*` tag, only on chotchki's word. hotchkiss.io's editor gets it when its pin moves.
+  - **DONE 2026-12-22: shipped in v1.4.4** (TE.8 has the release record). v1.4.3 was the tag planned for it and was never published.

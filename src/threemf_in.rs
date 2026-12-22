@@ -1508,4 +1508,193 @@ mod tests {
                 .unwrap();
         }
     }
+
+    // --- TE.4a.2.2: what the XML layer lets through, pinned so a quick-xml bump can't move it quietly ---
+
+    /// `template` with its `@@` replaced by raw bytes (the `&str` fixtures can't hold an invalid sequence).
+    fn splice(template: &str, hole: &[u8]) -> Vec<u8> {
+        let (a, b) = template.split_once("@@").unwrap();
+        [a.as_bytes(), hole, b.as_bytes()].concat()
+    }
+
+    /// [`stored`] over raw bytes.
+    fn stored_bytes(entries: &[(&str, Vec<u8>)]) -> Vec<u8> {
+        use std::io::Write;
+        let mut buf = std::io::Cursor::new(Vec::new());
+        {
+            let mut z = zip::ZipWriter::new(&mut buf);
+            let o = zip::write::SimpleFileOptions::default()
+                .compression_method(zip::CompressionMethod::Stored);
+            for (name, body) in entries {
+                z.start_file(*name, o).unwrap();
+                z.write_all(body).unwrap();
+            }
+            z.finish().unwrap();
+        }
+        buf.into_inner()
+    }
+
+    /// The unit cube as object 1 under one build item: the body every case below wraps or damages.
+    fn cube_build() -> String {
+        format!(
+            r#"<resources><object id="1">{}</object></resources><build><item objectid="1"/></build>"#,
+            cube_mesh()
+        )
+    }
+
+    #[test]
+    fn bytes_that_are_not_utf8_cost_nothing_where_the_reader_never_looks() {
+        // Design point 1's "falls through untouched", at the byte level: a producer that wrote a
+        // code-page byte into a title or an object name still gets its geometry imported. quick-xml
+        // 0.42 made names `&str` and validates every event, which fails ALL of these (TE.4a.2.2).
+        let (c, good) = (cube_mesh(), cube_build());
+        let object = |attr: &str| {
+            format!(
+                r#"<resources><object id="1" {attr}>{c}</object></resources><build><item objectid="1"/></build>"#
+            )
+        };
+        let cases = [
+            (
+                "metadata text",
+                model(&format!(r#"<metadata name="Title">caf@@</metadata>{good}"#)),
+                b"\xE9".as_slice(),
+            ),
+            (
+                "metadata attribute",
+                model(&format!(r#"<metadata name="caf@@">x</metadata>{good}"#)),
+                b"\xE9",
+            ),
+            ("comment", model(&format!("<!-- caf@@ -->{good}")), b"\xE9"),
+            (
+                "CDATA",
+                model(&format!(
+                    r#"<metadata name="t"><![CDATA[caf@@]]></metadata>{good}"#
+                )),
+                b"\xE9",
+            ),
+            (
+                "processing instruction",
+                model(&format!("<?app caf@@?>{good}")),
+                b"\xE9",
+            ),
+            (
+                "vendor text",
+                model(&format!(r#"<x:d xmlns:x="urn:x">@@</x:d>{good}"#)),
+                b"\xFF\xFE",
+            ),
+            (
+                "vendor attribute",
+                model(&object(r#"x:note="caf@@" xmlns:x="urn:x""#)),
+                b"\xE9",
+            ),
+            (
+                "core attribute we don't read",
+                model(&object(r#"name="caf@@""#)),
+                b"\xE9",
+            ),
+            ("element name", model(&format!("<caf@@/>{good}")), b"\xE9"),
+        ];
+        for (what, template, hole) in cases {
+            let pkg = stored_bytes(&[("3D/3dmodel.model", splice(&template, hole))]);
+            let objs = parse_3mf(&pkg).unwrap_or_else(|e| panic!("{what}: {e:#}"));
+            assert_eq!((objs.len(), objs[0].tris.len()), (1, 12), "{what}");
+        }
+        // The same in `_rels/.rels`, beside the relationship we do read.
+        let rels = rels("/3D/3dmodel.model").replace(r#"Id="rel0""#, r#"Id="caf@@""#);
+        let pkg = stored_bytes(&[
+            ("_rels/.rels", splice(&rels, b"\xE9")),
+            ("3D/3dmodel.model", model(&good).into_bytes()),
+        ]);
+        assert_eq!(parse_3mf(&pkg).unwrap().len(), 1);
+    }
+
+    #[test]
+    fn bytes_that_are_not_utf8_in_a_value_we_read_fail_naming_the_element() {
+        let c = cube_mesh();
+        let ty = model(&format!(
+            r#"<resources><object id="1" type="mod@@el">{c}</object></resources><build><item objectid="1"/></build>"#
+        ));
+        let color = model(&format!(
+            r##"<resources><basematerials id="5"><base displaycolor="#FF00@@"/></basematerials><object id="1" pid="5" pindex="0">{c}</object></resources><build><item objectid="1"/></build>"##
+        ));
+        for (template, want) in [(ty, "<object> type"), (color, "<base> displaycolor")] {
+            let e = err(&stored_bytes(&[(
+                "3D/3dmodel.model",
+                splice(&template, b"\xE9"),
+            )]));
+            assert!(e.contains(want), "{e}");
+        }
+    }
+
+    #[test]
+    fn xml_shapes_real_producers_write_all_import_the_same_cube() {
+        let (c, good) = (cube_mesh(), cube_build());
+        let whole = model(&good);
+        let bare = whole.split_once("?>").unwrap().1;
+        let placed = |transform: &str| {
+            model(&format!(
+                r#"<resources><object id="1">{c}</object></resources><build><item objectid="1" transform="{transform}"/></build>"#
+            ))
+        };
+        // (what, the part, where the cube's low corner lands)
+        let cases: Vec<(&str, Vec<u8>, [f64; 3])> = vec![
+            ("a UTF-8 BOM", [b"\xEF\xBB\xBF".as_slice(), whole.as_bytes()].concat(), [0.0; 3]),
+            ("no XML declaration", bare.as_bytes().to_vec(), [0.0; 3]),
+            ("CRLF between elements", whole.replace("><", ">\r\n<").into_bytes(), [0.0; 3]),
+            ("non-ASCII UTF-8 metadata", model(&format!(r#"<metadata name="Title">café ☕</metadata>{good}"#)).into_bytes(), [0.0; 3]),
+            ("a DOCTYPE", format!(r#"<?xml version="1.0"?><!DOCTYPE model [<!ENTITY e "x">]>{bare}"#).into_bytes(), [0.0; 3]),
+            ("single-quoted and spaced attributes", whole.replace(r#"<object id="1">"#, "<object id = '1'>").into_bytes(), [0.0; 3]),
+            ("a character reference in an id", whole.replace(r#"<object id="1">"#, r#"<object id="&#49;">"#).into_bytes(), [0.0; 3]),
+            ("a transform broken across lines", placed("1 0 0\n0 1 0\t0 0 1\r\n5 6 7").into_bytes(), [5.0, 6.0, 7.0]),
+            ("a transform with newline references", placed("1 0 0&#10;0 1 0&#9;0 0 1 5 6 7").into_bytes(), [5.0, 6.0, 7.0]),
+            // Markup inside CDATA or a comment is text: no ninth object, and the build isn't closed early.
+            ("markup inside CDATA", model(&format!(r#"<metadata name="t"><![CDATA[<object id="9"/></build>]]></metadata>{good}"#)).into_bytes(), [0.0; 3]),
+            ("markup inside a comment", model(&format!(r#"<!-- <object id="9"> -->{good}"#)).into_bytes(), [0.0; 3]),
+            // An undeclared prefix is foreign, never core: `q:id` isn't the object's id.
+            ("an attribute on an undeclared prefix", whole.replace(r#"<object id="1">"#, r#"<object id="1" q:id="9">"#).into_bytes(), [0.0; 3]),
+            ("core elements on a prefix", format!(
+                r#"<c:model unit="millimeter" xmlns:c="{}"><c:resources><c:object id="1">{}</c:object></c:resources><c:build><c:item objectid="1"/></c:build></c:model>"#,
+                super::fixtures::CORE,
+                c.replace('<', "<c:").replace("<c:/", "</c:")
+            ).into_bytes(), [0.0; 3]),
+        ];
+        for (what, part, lo) in cases {
+            let objs = parse_3mf(&stored_bytes(&[("3D/3dmodel.model", part)]))
+                .unwrap_or_else(|e| panic!("{what}: {e:#}"));
+            assert_eq!((objs.len(), objs[0].tris.len()), (1, 12), "{what}");
+            assert_bbox(&objs, lo, [lo[0] + 1.0, lo[1] + 1.0, lo[2] + 1.0]);
+        }
+    }
+
+    #[test]
+    fn ill_formed_xml_is_an_error_that_says_what_is_wrong() {
+        // The DETAIL is the contract: quick-xml 0.42's own Display shrank to "ill-formed XML", with
+        // the tag and entity names moved to `source()`, so a port has to chain it (TE.4a.2.2).
+        let whole = model(&cube_build());
+        for (what, part, want) in [
+            (
+                "a mismatched end tag",
+                whole.replace("</resources>", "</resource>"),
+                "</resource>",
+            ),
+            (
+                "an unknown entity in a value we read",
+                whole.replace(r#"<object id="1">"#, r#"<object id="1" type="&foo;">"#),
+                "foo",
+            ),
+            (
+                "a duplicated attribute",
+                whole.replace(r#"<object id="1">"#, r#"<object id="1" id="2">"#),
+                "<object>",
+            ),
+            (
+                "an unquoted attribute",
+                whole.replace(r#"<object id="1">"#, "<object id=1>"),
+                "<object>",
+            ),
+        ] {
+            let e = err(&stored(&[("3D/3dmodel.model", &part)]));
+            assert!(e.contains(want), "{what}: {e}");
+        }
+    }
 }

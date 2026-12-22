@@ -62,14 +62,12 @@ jobs:
       # with atomics/shared-memory. The app itself is stable-clean; nightly builds it fine (superset).
       # Pin a date here if a nightly regression ever bites — the boot + save e2e gates below would catch it.
       #
-      # PINNED (2026-08-23): the regression bit. Current nightlies changed method resolution and
-      # bevy_render 0.19's bare `.run_if(...)` went E0034-ambiguous against bevy_ecs's
-      # ObserverSystemExt::run_if — 0.19.1 ships the same code, no fix to bump to. nightly-2026-08-12
-      # (3d6c19bb9) is the last proven-green build; MUST match ci.yml's boot-gate pin. Unpin when a
-      # bevy release disambiguates the call.
-      - uses: dtolnay/rust-toolchain@master
+      # It bit once: pinned to nightly-2026-08-12 from 2026-08-23 (a method-resolution change made
+      # bevy_render 0.19's bare `.run_if(...)` E0034-ambiguous) until bevy 0.20.1, which builds on
+      # nightly-2026-12-20. FLOATING again since 2026-12-22. MUST match ci.yml's boot-gate, so a
+      # date pinned here is pinned there too.
+      - uses: dtolnay/rust-toolchain@nightly
         with:
-          toolchain: nightly-2026-08-12
           targets: wasm32-unknown-unknown
           components: rust-src
       - uses: Swatinem/rust-cache@v2
@@ -111,8 +109,9 @@ jobs:
       #    (older builds corrupt wasm-bindgen's externref table).
       #    Sizes at v1.3.0: 5.4 MB brotli for the full worker, 1.3 for the lean.
       - name: Build the bundle (app + both geom workers + lib pack)
-        # FAB_GEOM_TOOLCHAIN empty = the script's geom-worker builds use THIS job's pinned
-        # toolchain instead of their local `+nightly` fallback. Must match ci.yml's boot-gate.
+        # FAB_GEOM_TOOLCHAIN empty = the script's geom-worker builds use THIS job's toolchain
+        # instead of their local `+nightly` fallback (which matters the day a date is pinned above).
+        # Must match ci.yml's boot-gate.
         env:
           FAB_GEOM_TOOLCHAIN: ""
         run: bash gui/web/build-wasm.sh --stage "$STAGE"

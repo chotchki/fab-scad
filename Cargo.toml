@@ -165,7 +165,7 @@ quick-xml = { version = "0.39", optional = true }
 # the reader only owns flattening + the OpenSCAD scale/Y-flip affine. default-features=false drops the `text`
 # feature (fontdb + system-font lookup = non-deterministic, banned by doctrine #36); SVG <text> then imports
 # EMPTY, which is exactly what OpenSCAD's own SVG importer does with text.
-usvg = { version = "0.45", optional = true, default-features = false }
+usvg = { version = "0.51", optional = true, default-features = false }
 # The geomsvc wire codec (worker postMessage envelope). Wire types are bincode-safe by
 # construction — no untagged enums (Num stays OUT of the wire).
 bincode = "1"

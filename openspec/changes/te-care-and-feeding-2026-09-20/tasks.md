@@ -35,8 +35,8 @@
   - [ ] TE.4a.2 The majors, for v1.5.0, on the `te-majors` branch until they converge (main stays releasable). One box each, cheapest first:
     - [x] TE.4a.2.1 toml 0.8 → 1 and rfd 0.17 → 0.18 (2026-12-21): neither needed a source change. clippy 0, the gui's wasm32 check, nextest 1321/1321
     - [ ] TE.4a.2.2 quick-xml 0.39 → 0.43: element and namespace names are `&str` now, not `&[u8]`. 21 compile errors, every one in `src/threemf_in.rs` (the 3MF reader, which parses files fab didn't write), so it gets its own careful pass against TF's fixtures. Also dedupes the lock: threemf 0.8.1 already pulls 0.41 and 0.42
-    - [ ] TE.4a.2.3 usvg 0.45 → 0.51 (SVG import: the geometry goldens will say)
-    - [ ] TE.4a.2.4 reqwest 0.12 → 0.13 (publish + the oracle download; the TLS feature names moved)
+    - [x] TE.4a.2.3 usvg 0.45 → 0.51 (2026-12-21): one call site. `Tree::from_data` takes the resource resolvers as a third argument now instead of reading them off `Options`; the defaults are what 0.45 ran with, and `collect` never reads images or text anyway. clippy 0, nextest 1321/1321 (the SVG import tests included)
+    - [x] TE.4a.2.4 reqwest 0.12 → 0.13: NOT TAKEN (2026-12-21), and it comes back when `cargo-packager-updater` moves. That crate (0.2.3, its latest) depends on reqwest 0.12, so bumping ours puts TWO reqwests in the macOS app. Worse, 0.13's `rustls` feature swaps ring for aws-lc-rs, so the app would carry two crypto backends and the Windows release job (the one that has hit its 6-hour ceiling before) gains a C build. No open advisory on 0.12.28
     - [ ] TE.4a.2.5 i_overlay 7 → 9 (the kernel's 2D booleans: the goldens will say)
     - [ ] TE.4a.2.6 bevy 0.19 → 0.20.1 with bevy_egui 0.41 → 0.43 and the nightly unpin, sequenced together per the box above
     - **Not bumps, struck from the list (2026-12-21):**

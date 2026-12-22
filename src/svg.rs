@@ -61,7 +61,9 @@ pub fn svg_contours_bytes(bytes: &[u8]) -> Result<Vec<Contour>, Error> {
         dpi: 72.0,
         ..Default::default()
     };
-    let tree = usvg::Tree::from_data(bytes, &options)
+    // usvg 0.51 split the resource resolvers out of `Options`. The defaults are what 0.45 ran with
+    // (and what they resolve, images and fonts, `collect` never reads).
+    let tree = usvg::Tree::from_data(bytes, &options, &usvg::Resolvers::default())
         .map_err(|e| Error::Load(format!("SVG parse: {e}")))?;
     let height = f64::from(tree.size().height());
     let mut contours = Vec::new();

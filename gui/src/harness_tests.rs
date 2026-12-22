@@ -948,3 +948,209 @@ fn loose_and_structural_verbs_drive_the_document() {
     );
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+// ── Picking: the six pointer observers, through bevy's own pipeline ─────────────────────────────
+// Everything above calls app systems directly. These feed `PointerInput` (what winit's mouse turns
+// into) and let bevy do the rest: ray map, mesh ray cast, hover, `pointer_events`, observer
+// propagation. So they see what a bevy bump changes between the mouse and `on_drag` (the event
+// types, which entity an event names, where the hit lands), and a compile can't. No renderer and
+// no GPU: `camera_system` and the visibility systems are plain ECS.
+
+use bevy::picking::pointer::{Location, PointerAction, PointerId, PointerInput};
+use bevy::window::{PrimaryWindow, WindowRef};
+
+/// The windowed app's picking stack and observers over `cuts`, a 960x720 window, and a camera on
+/// the -X -Y +Z side of the part (so a lower X cut is the nearer plane).
+fn picking_app(cuts: Vec<CutDef>) -> App {
+    let mut app = App::new();
+    app.add_plugins((
+        MinimalPlugins,
+        AssetPlugin::default(),
+        TransformPlugin,
+        bevy::input::InputPlugin,
+        WindowPlugin {
+            primary_window: Some(Window {
+                resolution: (960, 720).into(),
+                ..default()
+            }),
+            exit_condition: ExitCondition::DontExit,
+            close_when_requested: false,
+            ..default()
+        },
+        bevy::mesh::MeshPlugin,
+        bevy::camera::CameraPlugin,
+        bevy::picking::DefaultPickingPlugins,
+        MeshPickingPlugin,
+    ))
+    .init_asset::<Image>()
+    .init_asset::<StandardMaterial>()
+    .init_resource::<bevy::render::texture::ManualTextureViews>()
+    .add_systems(
+        PostUpdate,
+        bevy::render::camera::camera_system.in_set(bevy::camera::CameraUpdateSystems),
+    )
+    .init_resource::<ActivePart>()
+    .init_resource::<ActiveConn>()
+    .init_resource::<DraggingCut>()
+    .init_resource::<EditCut>()
+    .init_resource::<XSection>()
+    .init_resource::<PrintView>()
+    .init_resource::<LastPixel>()
+    .insert_resource(Status("test".into()))
+    .insert_resource(Parts(vec![seeded_part(cuts)]))
+    .add_observer(on_drag_start)
+    .add_observer(on_drag)
+    .add_observer(on_drag_end)
+    .add_observer(on_click)
+    .add_observer(place_on_profile_click)
+    .add_observer(orient_piece_on_click)
+    .add_systems(Update, (sync_overlays, sync_overlay_visuals).chain());
+    app.world_mut().spawn((
+        Camera3d::default(),
+        Transform::from_xyz(-300.0, -300.0, 150.0).looking_at(Vec3::ZERO, Vec3::Z),
+    ));
+    // Overlays spawn, then transforms, the camera's target size and view visibility settle.
+    for _ in 0..3 {
+        app.update();
+    }
+    app
+}
+
+/// The window pixel `world` lands on.
+fn pixel(app: &mut App, world: Vec3) -> Vec2 {
+    let mut cam = app
+        .world_mut()
+        .query_filtered::<(&Camera, &GlobalTransform), With<Camera3d>>();
+    let (camera, tf) = cam.single(app.world()).unwrap();
+    camera.world_to_viewport(tf, world).unwrap()
+}
+
+/// Where the test's mouse last was, for a move's delta: bevy drops a move whose delta is zero.
+#[derive(Resource, Default)]
+struct LastPixel(Vec2);
+
+/// One pointer input at the pixel `world` lands on, then a frame. `None` is a move.
+fn pointer(app: &mut App, world: Vec3, button: Option<PointerAction>) {
+    let position = pixel(app, world);
+    let last = std::mem::replace(&mut app.world_mut().resource_mut::<LastPixel>().0, position);
+    let action = button.unwrap_or(PointerAction::Move {
+        delta: position - last,
+    });
+    let mut window = app
+        .world_mut()
+        .query_filtered::<Entity, With<PrimaryWindow>>();
+    let window = window.single(app.world()).unwrap();
+    let target = RenderTarget::Window(WindowRef::Primary)
+        .normalize(Some(window))
+        .unwrap();
+    app.world_mut().write_message(PointerInput::new(
+        PointerId::Mouse,
+        Location { target, position },
+        action,
+    ));
+    app.update();
+}
+
+const MOVE: Option<PointerAction> = None;
+const PRESS: Option<PointerAction> = Some(PointerAction::Press(PointerButton::Primary));
+const RELEASE: Option<PointerAction> = Some(PointerAction::Release(PointerButton::Primary));
+
+fn click(app: &mut App, world: Vec3) {
+    for action in [MOVE, PRESS, RELEASE] {
+        pointer(app, world, action);
+    }
+}
+
+#[test]
+fn dragging_a_cut_plane_moves_that_cut_along_its_axis() {
+    let mut app = picking_app(vec![x_cut(0.0), x_cut(30.0)]);
+    app.world_mut().resource_mut::<Parts>().0[0].cuts.active = 1;
+
+    // Press on the nearer plane (the cut at x=0), dead centre: it becomes the active cut.
+    pointer(&mut app, Vec3::ZERO, MOVE);
+    pointer(&mut app, Vec3::ZERO, PRESS);
+    // The cursor ray through (20,0,0)'s pixel passes through the cut axis at x=20.
+    pointer(&mut app, Vec3::new(20.0, 0.0, 0.0), MOVE);
+    assert!(app.world().resource::<DraggingCut>().0, "the drag started");
+    let cuts = &active(&app).cuts;
+    assert_eq!(cuts.active, 0, "the pressed plane is the active cut");
+    assert!(
+        (cuts.list[0].at - 20.0).abs() < 0.05,
+        "the cut follows the cursor to x=20, got {}",
+        cuts.list[0].at
+    );
+    assert_eq!(cuts.list[1].at, 30.0, "the other cut stays put");
+
+    // Past the part, the cut stops at its bounds; release ends the drag.
+    pointer(&mut app, Vec3::new(80.0, 0.0, 0.0), MOVE);
+    assert_eq!(active(&app).cuts.list[0].at, 50.0);
+    pointer(&mut app, Vec3::new(80.0, 0.0, 0.0), RELEASE);
+    assert!(!app.world().resource::<DraggingCut>().0, "release ends it");
+}
+
+#[test]
+fn clicking_a_cut_plane_selects_it() {
+    let mut app = picking_app(vec![x_cut(0.0), x_cut(30.0)]);
+    // The far plane (x=30) shows past the near one's edge at y=-50.
+    click(&mut app, Vec3::new(30.0, -50.0, 0.0));
+    assert_eq!(active(&app).cuts.active, 1);
+    click(&mut app, Vec3::ZERO);
+    assert_eq!(active(&app).cuts.active, 0);
+    assert!(
+        active(&app).conns.list.is_empty(),
+        "no editor open, so a click places nothing"
+    );
+}
+
+#[test]
+fn clicking_in_the_connector_editor_places_at_the_hit() {
+    let mut app = picking_app(vec![x_cut(0.0)]);
+    app.world_mut().resource_mut::<EditCut>().0 = Some(0);
+    // Aim at the slab's near face (it is 0.6 thick, the camera is on -X), so the hit is that point
+    // and its two in-plane coords are the connector's position.
+    let on_face = Vec3::new(-0.3, 20.0, -10.0);
+    click(&mut app, on_face);
+    let conns = &active(&app).conns.list;
+    assert_eq!(conns.len(), 1, "one click, one connector");
+    assert_eq!(conns[0].cut, 0);
+    let [a, b] = conns[0].pos;
+    assert!(
+        (a - 20.0).abs() < 0.05 && (b + 10.0).abs() < 0.05,
+        "placed at the clicked point, got [{a}, {b}]"
+    );
+    // A second click on it takes it back off.
+    click(&mut app, on_face);
+    assert!(active(&app).conns.list.is_empty());
+}
+
+#[test]
+fn clicking_a_print_piece_face_lays_that_face_on_the_bed() {
+    let mut app = picking_app(vec![]);
+    app.world_mut().resource_mut::<PrintView>().0 = true;
+    // A piece rotated so its model +Y faces world +Z. The pick returns a WORLD normal and the
+    // override is stored in MODEL space, so the rotation has to come back out.
+    let mesh = app
+        .world_mut()
+        .resource_mut::<Assets<Mesh>>()
+        .add(Cuboid::new(40.0, 40.0, 40.0));
+    let key = ([1, 0, 2], 3);
+    app.world_mut().spawn((
+        Mesh3d(mesh),
+        Transform::from_rotation(Quat::from_rotation_x(std::f32::consts::FRAC_PI_2)),
+        PrintPiece((0, key.0, key.1)),
+    ));
+    for _ in 0..3 {
+        app.update();
+    }
+    click(&mut app, Vec3::new(0.0, 0.0, 20.0)); // the top face
+    let orient = &active(&app).orient;
+    assert!(
+        orient.manual.contains(&key),
+        "a manual override, on that piece"
+    );
+    let up = Vec3::from_array(orient.map[&key]);
+    assert!(
+        (up - Vec3::NEG_Y).length() < 1e-4,
+        "the clicked face (model +Y) goes down, so build-up is -Y: got {up}"
+    );
+}

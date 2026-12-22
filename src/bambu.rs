@@ -627,7 +627,7 @@ mod tests {
         let bytes = buf.into_inner();
 
         let zip = zip::ZipArchive::new(std::io::Cursor::new(&bytes)).unwrap();
-        let names: Vec<&str> = zip.file_names().collect();
+        let names: Vec<String> = zip.file_names().map(|n| n.unwrap().into_owned()).collect();
         for want in [
             "[Content_Types].xml",
             "_rels/.rels",
@@ -635,7 +635,10 @@ mod tests {
             "Metadata/model_settings.config",
             "Metadata/project_settings.config",
         ] {
-            assert!(names.contains(&want), "missing {want}; have {names:?}");
+            assert!(
+                names.iter().any(|n| n == want),
+                "missing {want}; have {names:?}"
+            );
         }
         let model = entry(&bytes, "3D/3dmodel.model");
         // The recognition gate, stamped with the template's own version (no old-file rewrites).

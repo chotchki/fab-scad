@@ -171,7 +171,7 @@ usvg = { version = "0.45", optional = true, default-features = false }
 bincode = "1"
 # Stored (no compression) only — default features pull bzip2/zstd backends we don't need. The 3MF reader
 # adds DEFLATE through the `kernel` feature (TF.1), so the kernel-free gui wasm stays Stored-only.
-zip = { version = "8", optional = true, default-features = false }
+zip = { version = "9", optional = true, default-features = false }
 # The `.scadproj` manifest (fab-project.json) ser/de — rides `mesh-io` with `zip` (Phase Z). Also a
 # dev-dependency (the publish tests use it under `native`-without-`kernel`), which coexists.
 serde_json = { version = "1", optional = true }

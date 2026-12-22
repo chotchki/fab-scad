@@ -208,10 +208,16 @@ struct Package<'a> {
 impl<'a> Package<'a> {
     fn open(bytes: &'a [u8], part_bytes: u64) -> Result<Self> {
         let zip = zip::ZipArchive::new(Cursor::new(bytes)).map_err(|e| anyhow!("3mf zip: {e}"))?;
+        // zip 9 made entry names fallible in the TYPE (UTF-8, else CP437). 9.10's decoder can't
+        // actually fail (the fallback's only error needs non-UTF-8 ASCII), so no fixture reaches this
+        // arm: it's there so a later zip that does fail a name fails the import, not a guess.
         let entries = zip
             .file_names()
-            .map(|n| (PartName::new(n).key, n.to_string()))
-            .collect();
+            .map(|n| {
+                let n = n.map_err(|e| anyhow!("3mf zip entry name: {e}"))?;
+                Ok((PartName::new(&n).key, n.into_owned()))
+            })
+            .collect::<Result<_>>()?;
         Ok(Self {
             zip,
             entries,

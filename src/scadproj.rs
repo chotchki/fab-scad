@@ -193,7 +193,10 @@ pub fn read_scadproj(bytes: &[u8]) -> Result<Project> {
 
     for i in 0..zip.len() {
         let mut f = zip.by_index(i).map_err(|e| anyhow!("zip entry {i}: {e}"))?;
-        let name = f.name().to_string();
+        let name = f
+            .name()
+            .map_err(|e| anyhow!("zip entry {i} name: {e}"))?
+            .into_owned();
         if name.ends_with('/') {
             continue; // a directory entry
         }
@@ -337,7 +340,11 @@ mod tests {
         let bytes = write_scadproj(&p).unwrap();
         let mut zip = zip::ZipArchive::new(Cursor::new(&bytes)).unwrap();
         let first = zip.by_index(0).unwrap();
-        assert_eq!(first.name(), MIMETYPE_ENTRY, "mimetype must be entry 0");
+        assert_eq!(
+            first.name().unwrap(),
+            MIMETYPE_ENTRY,
+            "mimetype must be entry 0"
+        );
         assert_eq!(
             first.compression(),
             zip::CompressionMethod::Stored,

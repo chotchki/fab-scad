@@ -150,7 +150,7 @@ fab-gen = { path = "gen", optional = true }
 clap = { version = "4", features = ["derive"], optional = true }
 anyhow = "1"
 serde = { version = "1", features = ["derive"] }
-toml = "0.8"
+toml = "1"
 # Structured logging facade (both targets, wasm-safe). Kernel geometry ops log diagnostics at DEBUG and
 # shout at WARN on a non-manifold result — near-zero without a subscriber; fab-lang already uses it.
 tracing = "0.1"

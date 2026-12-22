@@ -39,7 +39,7 @@ bevy = { version = "0.19", default-features = false, features = [
     "mesh_picking",
 ] }
 # File open: native dialog on desktop, <input type=file> on wasm (rfd covers both).
-rfd = "0.17"
+rfd = "0.18"
 bevy_egui = "0.41"
 
 # --- native only ---

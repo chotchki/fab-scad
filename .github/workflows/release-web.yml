@@ -1,8 +1,10 @@
 # The web channel (W.3.7): build the fab-gui wasm bundle and attach it to a GitHub release —
 # the artifact hotchkiss-io's build.rs fetches (contract: docs/web-embed.md).
-# Tag `web-vX.Y.Z` → the Latest release with fab-gui-X.Y.Z.tar.gz. Manual dispatch → CI artifact only.
+# Tag `web-vX.Y.Z` (legacy, last used at web-v0.28.0) → its own release with fab-gui-X.Y.Z.tar.gz,
+# never marked Latest (TE.4.5). Manual dispatch → CI artifact only.
 # A product `vX.Y.Z` tag (W.2.2.5) ALSO fires this — the wasm bundle joins release-native's
-# dmg+exe on the tag's one release. The site keeps pinning web-v* tags; nothing moves for it.
+# dmg+exe on the tag's one release, AFTER the macOS job has published it. The site pins its
+# bundle by tag either way.
 # Payload: the ONE fab-gui app (desktop + web from one codebase, W.3) + the fab-geom kernel worker.
 # The fab-web payload + the OpenSCAD side-module are GONE — scad-rs+Manifold render everywhere now.
 name: release-web
@@ -221,14 +223,26 @@ jobs:
           name: fab-gui-${{ env.VERSION }}
           path: target/fab-gui/out/*.tar.gz
           if-no-files-found: error
+      # TE.4.5: on a product tag this job ATTACHES, it never creates. The macOS job of
+      # release-native carries `latest.json`, and a release that goes latest without it 404s every
+      # installed app's update check (3.5 minutes of that on v1.4.4, when this job landed first).
+      # So wait for the macOS job to publish. A timeout fails this job: re-run it once macOS is fixed.
+      - name: Wait for the macOS job's release (v* tags)
+        if: startsWith(github.ref, 'refs/tags/v')
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash packaging/wait-for-macos-release.sh "$GITHUB_REF_NAME"
       - name: Release (tags only)
         if: startsWith(github.ref, 'refs/tags/')
         uses: softprops/action-gh-release@v2
         with:
-          # Full releases, not prereleases: the web bundle is ACTIVELY DOGFOODED (pre-1.0, but real —
-          # hotchkiss-io fetches whatever's newest), so mark each the Latest release, not a hidden preview.
+          # Full releases, not prereleases: the web bundle is ACTIVELY DOGFOODED (pre-1.0, but real).
           prerelease: false
-          make_latest: true
+          # Never `true` here. On a `v*` tag this is unset, so the release macOS published keeps
+          # whatever latest-ness it has. On a legacy `web-v*` tag it is `false`: a web-only release
+          # has no `latest.json`, and marking it latest would point the updater's URL at nothing.
+          # hotchkiss-io pins its bundle by tag (`releases/download/<tag>/...`), not by "latest".
+          make_latest: ${{ startsWith(github.ref, 'refs/tags/web-v') && 'false' || '' }}
           files: target/fab-gui/out/*.tar.gz
           body: |
             fab-gui bundle — the wasm app hotchkiss-io bakes into its /3d/editor page.

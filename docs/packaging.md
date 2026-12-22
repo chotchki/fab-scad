@@ -38,8 +38,9 @@ EXECUTABLE, not Resources — the fallback bridges that (bevy#15618, closed-as-w
 
 A product `vX.Y.Z` tag builds macos-latest → signed app+dmg and windows-latest → NSIS, and attaches
 both installers to the tag's GitHub Release; `release-web.yml` fires on the same tag and adds the
-wasm bundle — ONE release, three artifacts (the site's `web-v*` channel is separate and
-untouched). The tag must equal Packager.toml's version (checked in CI, as is the CFBundleVersion
+wasm bundle — ONE release, three artifacts, created by the macOS job and attached to by the other
+two (see "Auto-update (TB)" for why the order is forced). A legacy `web-v*` tag still gets its own
+web-only release, never marked Latest. The tag must equal Packager.toml's version (checked in CI, as is the CFBundleVersion
 pin). Manual dispatch still works → CI artifacts only, no release. `packaging/winget/` holds the
 draft winget-pkgs manifests (placeholders for the release URL + SHA256; unsigned NSIS is
 accepted — only MSIX requires Authenticode).
@@ -172,8 +173,13 @@ shape and the parsed shape cannot drift. Two landmines that script exists to enc
 
 The app polls `releases/latest/download/latest.json` — a plain web redirect, NOT the GitHub API, so
 no rate limits and no auth (public repo is load-bearing: the cross-host redirect strips auth
-headers). There IS a self-inflicted 404 window: the release goes public when the FIRST matrix job
-lands, and `latest.json` 404s until the macOS job uploads it. Benign — the launch check swallows it.
+headers). There WAS a self-inflicted 404 window: the release went public when the FIRST of its
+three publishers landed, and `latest.json` 404ed until the macOS job uploaded it (3.5 minutes on
+v1.4.4, forever if that job died). Since TE.4.5 only the macOS job creates the release or marks it
+latest. The Windows job and `release-web` run `packaging/wait-for-macos-release.sh` first, which
+holds them until the tag's release is published with the dmg on it, and fails them after an hour
+if it never is. A dead macOS job now means NO release, and the other two get re-run once it is
+fixed. NOT yet proven on a real tag: publish steps only run on one, so v1.5.0 is the first test.
 
 ### The update-signing key ceremony (SECOND ceremony, independent of Apple's)
 

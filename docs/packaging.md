@@ -36,7 +36,7 @@ EXECUTABLE, not Resources — the fallback bridges that (bevy#15618, closed-as-w
 
 ## CI (`release-native.yml`, signing wired W.2.2)
 
-A product `vX.Y.Z` tag builds macos-14 → signed app+dmg and windows-latest → NSIS, and attaches
+A product `vX.Y.Z` tag builds macos-latest → signed app+dmg and windows-latest → NSIS, and attaches
 both installers to the tag's GitHub Release; `release-web.yml` fires on the same tag and adds the
 wasm bundle — ONE release, three artifacts (the site's `web-v*` channel is separate and
 untouched). The tag must equal Packager.toml's version (checked in CI, as is the CFBundleVersion
@@ -115,7 +115,7 @@ identity via `-c` or a temp append) — but ad-hoc `build-app.sh` stays the dogf
   right-click-open; unsigned DMGs mean a Settings→Open-Anyway dance per user. Apple Developer
   Program $99/yr. Tooling REVISED from the original rcodesign plan: cargo-packager's built-in
   codesign→notarytool→staple path (verified in its 0.11.8 source) does the whole job, and since
-  the mac binaries must be BUILT on macos-14 anyway, `notarytool` is free — rcodesign's
+  the mac binaries must be BUILT on a macOS runner anyway, `notarytool` is free — rcodesign's
   Linux-CI-friendliness was solving a problem this pipeline doesn't have.
 - **Windows: optional to START.** winget pins SHA256, needs no Authenticode for NSIS — ship
   unsigned, eat SmartScreen warnings (winget installs mostly bypass the browser SmartScreen

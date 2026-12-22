@@ -53,7 +53,15 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - os: macos-14
+          # `macos-latest`, the label ci.yml's `build` job runs on, and NOT a numbered image. This
+          # said `macos-14`, which ran v1.4.2 (2026-10-06) and was gone by v1.4.3 (2026-12-22): the
+          # tag's macOS job was cancelled in its first second ("The configuration
+          # 'macos-14-arm64-us-default' is not supported") while Windows and release-web carried on
+          # toward a release with no dmg and no latest.json, which every installed app's update
+          # check would then have 404ed on. A numbered image goes away on a schedule nobody here
+          # watches, and this workflow only runs on a tag, so the tag is where it gets found. The
+          # floating label moves under CI on every push first.
+          - os: macos-latest
             formats: app,dmg
           - os: windows-latest
             formats: nsis

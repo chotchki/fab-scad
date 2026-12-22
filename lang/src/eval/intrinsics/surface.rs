@@ -245,8 +245,7 @@ impl SurfaceFn {
                     required: p.default.is_none(),
                     domains: domains
                         .get(p.name.as_ref())
-                        .map(|s| s.iter().copied().collect())
-                        .unwrap_or_default(),
+                        .map_or_default(|s| s.iter().copied().collect()),
                 })
                 .collect(),
         })

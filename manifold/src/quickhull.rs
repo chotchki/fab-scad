@@ -399,9 +399,7 @@ impl QuickHull {
         let mut out_indices = [0usize; 6];
         let p0 = self.original_vertex_data[0];
         let mut extreme_vals = [p0.x, p0.x, p0.y, p0.y, p0.z, p0.z];
-        let v_count = self.original_vertex_data.len();
-        for i in 1..v_count {
-            let pos = self.original_vertex_data[i];
+        for (i, &pos) in self.original_vertex_data.iter().enumerate().skip(1) {
             if pos.x > extreme_vals[0] {
                 extreme_vals[0] = pos.x;
                 out_indices[0] = i;
@@ -535,9 +533,8 @@ impl QuickHull {
         max_d = self.epsilon_squared;
         let mut max_i = usize::MAX;
         let v_count = self.original_vertex_data.len();
-        for i in 0..v_count {
-            let dist_to_ray =
-                get_squared_distance_between_point_and_ray(self.original_vertex_data[i], &r);
+        for (i, &p) in self.original_vertex_data.iter().enumerate() {
+            let dist_to_ray = get_squared_distance_between_point_and_ray(p, &r);
             if dist_to_ray > max_d {
                 max_d = dist_to_ray;
                 max_i = i;
@@ -583,9 +580,8 @@ impl QuickHull {
             base_triangle_vertices[2],
         );
         let triangle_plane = Plane::new(n, base_triangle_vertices[0]);
-        for i in 0..v_count {
-            let d =
-                get_signed_distance_to_plane(self.original_vertex_data[i], &triangle_plane).abs();
+        for (i, &p) in self.original_vertex_data.iter().enumerate() {
+            let d = get_signed_distance_to_plane(p, &triangle_plane).abs();
             if d > max_d {
                 max_d = d;
                 max_i = i;

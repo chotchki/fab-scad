@@ -122,6 +122,11 @@
     - `~/Desktop/garage_door-TH-h2d.3mf`: run from the repo, so "for H2D (…/fab-scad/printers.toml)" (the H2D template). Same 28 pieces on 7 plates. The config is byte-identical to the H2D template, and Bambu's CLI round trip gives exit 0, version 2.8.2.61, all 7 plates with every piece kept.
     - Still for chotchki: open both in the APP (the CLI can't see the GUI gate) and record what shows.
   - **Re-checked 2026-12-21 on the v1.4.3 build** (367 crates newer than the build that staged them): the same headless export (`printview; wait 600; export`) writes files BYTE-IDENTICAL to both Desktop samples, and Bambu 2.8.2.61's CLI still round-trips each (exit 0, 7 plates, no "old 3mf version" line). So the two files above are still exactly what ships, and they are still the ones to open.
+  - **Opened in the app, 2026-12-21 (chotchki, two screenshots), Bambu Studio 02.08.02.61:**
+    - `garage_door-TH.3mf` came up on "Bambu Lab H2C", process "0.20mm Standard @BBL H2C", PLA Matte, both nozzles 0.4 Standard with the template's nozzle counts (1 and 6), and 7 plates with their pieces
+    - `garage_door-TH-h2d.3mf` came up on "Bambu Lab H2D", process "0.20mm Standard @BBL H2D", PLA Matte, both nozzles 0.4 High Flow (the H2D template's `nozzle_volume_type`), and 7 plates with their pieces
+    - the box above says 8 plates: that was the proof run's packing. These samples are 28 pieces on 7, in the file, in Bambu's CLI and now in the app
+    - NOT recorded yet, and a screenshot can't show either: whether anything popped on open (the invalid-config modal, or the "Switch now" prompt), and the second half of this box (upgrade Bambu Studio, re-run TH.8, open both again)
   - `~/Desktop/garage_door-TH-preview.3mf` (hand-built from the proof run) is the pre-implementation sample.
     - **Opened on 2.8.2.61, 2026-10-15:** no invalid-config dialog; the project opened on "Bambu Lab H2C" with its process preset, and the plates showed their pieces.
     - A non-fatal Tips prompt appeared: "The currently connected printer 'Mordecai' is a Bambu Lab H2C model but not consistent with preset in project file … switch the preset first" (`try_sync_preset_with_connected_printer`). The template carries `extruder_nozzle_stats` ["Standard#1","Standard#6"] and `extruder_ams_count`.

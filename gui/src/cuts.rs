@@ -46,13 +46,13 @@ pub(crate) struct DimLabel {
 // ---- cut stack: drag, buttons, overlays -----------------------------------------------
 /// Begin dragging when a left-press lands on a cut plane: make it active + let orbit yield.
 pub(crate) fn on_drag_start(
-    ev: On<Pointer<DragStart>>,
+    ev: On<PointerDragStart>,
     planes: Query<&CutPlaneViz>,
     mut parts: ResMut<Parts>,
     active_part: Res<ActivePart>,
     mut dragging: ResMut<DraggingCut>,
 ) {
-    if ev.event.button != PointerButton::Primary {
+    if ev.button != PointerButton::Primary {
         return;
     }
     let part = &mut parts.0[active_part.0];
@@ -68,7 +68,7 @@ pub(crate) fn on_drag_start(
 /// Drag the active cut along X: cast a ray from the cursor, find where it's closest to the cut
 /// axis, and write that into the active cut (sync_overlay_visuals then moves the overlay).
 pub(crate) fn on_drag(
-    ev: On<Pointer<Drag>>,
+    ev: On<PointerDrag>,
     planes: Query<(), With<CutPlaneViz>>,
     dragging: Res<DraggingCut>,
     mut parts: ResMut<Parts>,
@@ -87,7 +87,7 @@ pub(crate) fn on_drag(
     let Ok((camera, cam_tf)) = cam.single() else {
         return;
     };
-    let Ok(ray) = camera.viewport_to_world(cam_tf, ev.pointer_location.position) else {
+    let Ok(ray) = camera.viewport_to_world(cam_tf, ev.pointer.position) else {
         return;
     };
     // Axis line through the model centre, along the active cut's axis.
@@ -102,14 +102,14 @@ pub(crate) fn on_drag(
     }
 }
 
-pub(crate) fn on_drag_end(_ev: On<Pointer<DragEnd>>, mut dragging: ResMut<DraggingCut>) {
+pub(crate) fn on_drag_end(_ev: On<PointerDragEnd>, mut dragging: ResMut<DraggingCut>) {
     dragging.0 = false;
 }
 
 /// Click a cut plane: select it (collapsed/editing), or — in the read-only exploded view — flash
 /// the Collapse button to point the user back to editing.
 pub(crate) fn on_click(
-    ev: On<Pointer<Click>>,
+    ev: On<PointerClick>,
     planes: Query<&CutPlaneViz>,
     mut parts: ResMut<Parts>,
     active_part: Res<ActivePart>,
@@ -291,7 +291,7 @@ pub(crate) fn axial_room(cuts: &Cuts, cut: usize, bounds: &ModelBounds) -> (f32,
 /// being edited, at the clicked point — the precise picking the assembled-model click can't give.
 #[allow(clippy::too_many_arguments)] // a Bevy observer — params are dependencies, not a smell
 pub(crate) fn place_on_profile_click(
-    ev: On<Pointer<Click>>,
+    ev: On<PointerClick>,
     editing: Res<EditCut>,
     planes: Query<&CutPlaneViz>,
     mut parts: ResMut<Parts>,
@@ -307,10 +307,10 @@ pub(crate) fn place_on_profile_click(
     let Some(i) = editing.0 else {
         return;
     };
-    if ev.event.button != PointerButton::Primary || planes.get(ev.entity).is_err() {
+    if ev.button != PointerButton::Primary || planes.get(ev.entity).is_err() {
         return;
     }
-    let (Some(hit), Some(c)) = (ev.event.hit.position, cuts.list.get(i)) else {
+    let (Some(hit), Some(c)) = (ev.hit.position, cuts.list.get(i)) else {
         return;
     };
     let others: Vec<usize> = (0..3).filter(|&a| a != c.axis.index()).collect();

@@ -1594,13 +1594,16 @@ mod tests {
             events,
             ..Default::default()
         };
-        let _ = ctx.run_ui(input, |ui| {
+        let mut out = ctx.run_ui(input, |ui| {
             if let Some((owner, path)) = held {
                 forget_foreign_history(ui.ctx(), id, owner, path);
             }
             ui.memory_mut(|m| m.request_focus(id));
             ui.add(egui::TextEdit::multiline(text).id(id).code_editor());
         });
+        // Nothing paints here, so the frame's font atlas upload is never applied. egui 0.36
+        // debug-asserts on a `TexturesDelta` dropped with deltas in it unless it is cleared first.
+        out.textures_delta.clear();
     }
 
     fn cmd_z() -> Vec<egui::Event> {

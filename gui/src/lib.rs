@@ -18,7 +18,7 @@ pub(crate) use bevy::{
     input::mouse::{MouseMotion, MouseScrollUnit, MouseWheel},
     mesh::Indices,
     picking::{
-        events::{Click, Drag, DragEnd, DragStart, Pointer},
+        events::{PointerClick, PointerDrag, PointerDragEnd, PointerDragStart},
         mesh_picking::MeshPickingPlugin,
         pointer::PointerButton,
     },

@@ -478,8 +478,11 @@ fn unpack_scadproj(
     path: &std::path::Path,
     tmp: &std::path::Path,
 ) -> anyhow::Result<crate::project::ProjectDoc> {
-    use anyhow::Context;
-    let bytes = std::fs::read(path).with_context(|| format!("reading {}", path.display()))?;
+    // Spelled as a path: bevy 0.20's prelude carries its own `ContextExt::with_context` for `Result`,
+    // and `crate::*` brings that prelude in, so the method call is ambiguous here.
+    let bytes = anyhow::Context::with_context(std::fs::read(path), || {
+        format!("reading {}", path.display())
+    })?;
     let mut doc = crate::project::ProjectDoc::from_scadproj(
         &bytes,
         crate::project::ProjectHome::ScadProj(path.to_path_buf()),

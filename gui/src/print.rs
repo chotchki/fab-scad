@@ -434,15 +434,15 @@ pub(crate) fn sync_orientation(
 /// model-space direction opposite the clicked face (the piece's current rotation maps model→world,
 /// so invert it to bring the hit normal back to model space). Recorded as a manual override.
 pub(crate) fn orient_piece_on_click(
-    ev: On<Pointer<Click>>,
+    ev: On<PointerClick>,
     print: Res<PrintView>,
     pieces: Query<(&PrintPiece, &Transform)>,
     mut parts: ResMut<Parts>,
 ) {
-    if !print.0 || ev.event.button != PointerButton::Primary {
+    if !print.0 || ev.button != PointerButton::Primary {
         return;
     }
-    let (Ok((pp, tf)), Some(world_n)) = (pieces.get(ev.entity), ev.event.hit.normal) else {
+    let (Ok((pp, tf)), Some(world_n)) = (pieces.get(ev.entity), ev.hit.normal) else {
         return;
     };
     let up_model = -(tf.rotation.inverse() * world_n);

@@ -648,7 +648,17 @@ fn fast_equals_slow_shape_band() {
             "is_consistent/1 diverged on {a:?}"
         );
     }
+    // TE.2: BOSL2 v2.0.794's `force_list` asserts `is_int(n)`, which the native reaches by an
+    // OUTWARD `fx.call_named` (`is_int` is pinned, never compiled). So this battery runs through
+    // `with_native` with `is_int`'s chain defined on both legs. The ctx-less pointer call it used
+    // to make has no program to resolve the name in, and the interpreter with no deps has no
+    // `is_int` either: both legs raised on every non-list row and "agreed", proving nothing.
     let fl_ref = reference_of("force_list").unwrap();
+    let fl_deps = [
+        pin_reference_of("is_int").unwrap(),
+        reference_of("is_finite").unwrap(),
+        reference_of("is_nan").unwrap(),
+    ];
     let ns = [
         Value::Undef,
         Value::Num(0.0),
@@ -665,8 +675,8 @@ fn fast_equals_slow_shape_band() {
                 let args = [v.clone(), n.clone(), fill.clone()];
                 assert!(
                     same_result(
-                        &super::force_list(&crate::surface::NoClosures, &args),
-                        &interpret_with_deps(fl_ref, &[], &args)
+                        &with_native(fl_ref, &fl_deps, &[], |fx, f| f(fx, &args)),
+                        &interpret_with_deps(fl_ref, &fl_deps, &args)
                     ),
                     "force_list diverged on ({v:?}, {n:?}, {fill:?})"
                 );
@@ -675,8 +685,8 @@ fn fast_equals_slow_shape_band() {
         let args = [v.clone()]; // defaults: n=1, fill undef
         assert!(
             same_result(
-                &super::force_list(&crate::surface::NoClosures, &args),
-                &interpret_with_deps(fl_ref, &[], &args)
+                &with_native(fl_ref, &fl_deps, &[], |fx, f| f(fx, &args)),
+                &interpret_with_deps(fl_ref, &fl_deps, &args)
             ),
             "force_list/1 diverged on {v:?}"
         );
@@ -1358,7 +1368,13 @@ fn fast_equals_slow_band5_batch1() {
 
     // _is_point_on_line — on/off the line in 2D and 3D, each bounded mode, exotic shapes.
     let ipol_ref = reference_of("_is_point_on_line").unwrap();
-    let ipol_deps = [reference_of("force_list").unwrap()];
+    // `force_list` dispatches to `is_int` since v2.0.794 (TE.2), so its chain rides along.
+    let ipol_deps = [
+        reference_of("force_list").unwrap(),
+        pin_reference_of("is_int").unwrap(),
+        reference_of("is_finite").unwrap(),
+        reference_of("is_nan").unwrap(),
+    ];
     let line2 = Value::list(vec![p2(0.0, 0.0), p2(2.0, 0.0)]);
     let line3 = Value::list(vec![
         Value::num_list(vec![0.0, 0.0, 0.0]),
@@ -1676,6 +1692,8 @@ fn fast_equals_slow_band5_batch2() {
             reference_of("_list_pattern").unwrap(),
             reference_of("in_list").unwrap(),
             reference_of("force_list").unwrap(),
+            // `force_list` dispatches to it since v2.0.794 (TE.2).
+            pin_reference_of("is_int").unwrap(),
             reference_of("all_nonzero").unwrap(),
         ])
         .collect();
@@ -2107,9 +2125,10 @@ fn leaf_predicate_intrinsics_match_their_references_bit_for_bit() {
 
 #[test]
 fn is_nan_matches_its_reference_bit_for_bit() {
-    // `is_nan(x) = (x!=x)` — no deps, so the plain interpreter is the oracle. The list-with-NaN case is
-    // the one that matters: `[nan]!=[nan]` is TRUE (element-wise), so a scalar-only intrinsic would be
-    // wrong there — the intrinsic routes non-numbers through the real `!=`, and this proves it.
+    // `is_nan(x) = !is_list(x) && (x!=x)` — no deps, so the plain interpreter is the oracle. The
+    // list-with-NaN case is the one that matters, and BOSL2 changed its answer: `[nan]!=[nan]` is TRUE
+    // (element-wise), so through v2.0.752's bare `(x!=x)` a list holding a NaN WAS one. The `!is_list`
+    // guard (in by v2.0.794) makes it false, and the battery's list rows prove the native followed.
     let reference = reference_of("is_nan").expect("registered");
     let (params, body) = parse_fn(reference);
     let func = resolve("is_nan", &params, &body)
@@ -2144,7 +2163,7 @@ fn is_finite_matches_its_reference_bit_for_bit() {
     let func = resolve("is_finite", &params, &body)
         .expect("its own reference must register")
         .func;
-    let deps = ["function is_nan(x) = (x!=x);"];
+    let deps = ["function is_nan(x) = !is_list(x) && (x!=x);"];
     for input in value_battery() {
         let one = [input.clone()];
         assert!(
@@ -2321,14 +2340,15 @@ fn select_matches_its_reference_bit_for_bit() {
         .expect("its own reference must register")
         .func;
     let deps = [
-        "function is_nan(x) = (x!=x);",
+        "function is_nan(x) = !is_list(x) && (x!=x);",
         "function is_finite(x) = is_num(x) && !is_nan(0*x);",
         "function is_range(x) = !is_list(x) && is_finite(x[0]) && is_finite(x[1]) && is_finite(x[2]) ;",
-        "function is_vector(v, length, zero, all_nonzero=false, eps=_EPSILON) = \
+        "function is_vector(v, length, _named, zero, all_nonzero=false, eps=_EPSILON) = \
+            _named!=undef ? assert(false,\"\\nToo many positional arguments (only 2 are accepted)\") : \
             is_list(v) && len(v)>0 && []==[for(vi=v) if(!is_finite(vi)) 0] \
             && (is_undef(length) || (assert(is_num(length))len(v)==length)) \
             && (is_undef(zero) || ((norm(v) >= eps) == !zero)) \
-            && (!all_nonzero || all_nonzero(v)) ;",
+            && (!all_nonzero || all_nonzero(v,eps)) ;",
     ];
 
     let n = |xs: &[f64]| Value::num_list(xs.to_vec());

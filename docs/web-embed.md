@@ -201,10 +201,10 @@ mechanism as the Tailwind CLI fetch, one tar.gz because the bundle is many files
 | `fab_gui_bg.wasm` | the app, wasm-opt `-Oz` |
 | `fab_gui_bg.wasm.br` / `.gz` | brotli-11 / gzip-9 precompressed — serve one, never recompress |
 | `geom/fab_geom.js` | the kernel worker's wasm-bindgen glue |
-| `geom/fab_geom_bg.wasm` (`.br`/`.gz`) | the kernel + evaluator + transpiled band, run in the worker — 5.4 MB brotli |
-| `geom-lean/` (same members) | SZ.4: the same worker WITHOUT the transpiled band, 1.3 MB brotli. The app picks between them from the model's include closure, so a model naming no library never fetches 4.1 MB of natives it cannot call. Identical answers — a native is bit-identical to interpreting its reference — so this is download size only. BOTH must be deployed; a missing `geom-lean/` breaks every no-library render |
+| `geom/fab_geom_bg.wasm` (`.br`/`.gz`) | the kernel + evaluator + transpiled band, run in the worker — 7.3 MB brotli (5.6 MB through BOSL2 v2.0.752: the band grows with the library, 1359 → 2028 functions at v2.0.794) |
+| `geom-lean/` (same members) | SZ.4: the same worker WITHOUT the transpiled band, 1.3 MB brotli. The app picks between them from the model's include closure, so a model naming no library never fetches 6.0 MB of natives it cannot call. Identical answers — a native is bit-identical to interpreting its reference — so this is download size only. BOTH must be deployed; a missing `geom-lean/` breaks every no-library render |
 | `geom/geom-worker.js` | the worker entry (GPL, ours) — bincode byte envelope over the seam |
-| `libs.json` (`.br`/`.gz`) | BOSL2 + scad-lib + the demo, packed once; the app computes each model's include closure from it. The bundle's LARGEST member — 4.29 MB raw, 0.72 MB brotli — so it is precompressed like the wasm: serve one variant, never recompress |
+| `libs.json` (`.br`/`.gz`) | BOSL2 + scad-lib + the demo, packed once; the app computes each model's include closure from it. The bundle's LARGEST member — 6.07 MB raw, 1.03 MB brotli — so it is precompressed like the wasm: serve one variant, never recompress |
 | `manifest.json` | `{version, entry, wasm, sha256:{path→hash}}` — the build asserts this contract |
 | `index.reference.html` | a WORKING loader to crib from — the site owns the real document |
 
@@ -225,7 +225,7 @@ time races real worker threads (relearned the hard way on fab-web 0.11.0).
 
 The demo is `include <fabdemo.scad>`, a bare-prefix file, so it routes to the LEAN worker. That is
 worth knowing: for a long time it was the ONLY browser gate, and it meant the full worker — the
-5.4 MB one carrying the whole transpiled band — shipped without ever being executed. Two more gates
+7.3 MB one carrying the whole transpiled band — shipped without ever being executed. Two more gates
 close that, and both run in CI as well as at release:
 
 - **`e2e-web-native-parity.sh`** (SZ.9.2/9.3) renders a real BOSL2 model, asserts the router picked

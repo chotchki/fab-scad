@@ -476,8 +476,9 @@ mod tests {
         // The union is readable as one library — both roots' functions are present…
         assert!(lib.functions.contains_key("spur_gear"), "gears was read");
         assert!(lib.functions.contains_key("is_finite"), "std was read");
-        // …but the closures do NOT merge. gears.scad has no includes at all (BOSL2's opt-in files
-        // assume std is already there), so its closure is itself alone.
+        // …but the closures do NOT merge. BOSL2's opt-in files assume std is already there, so
+        // gears.scad's closure is itself plus the one opt-in file it pulls (threading.scad, for
+        // the worm rewrite, since v2.0.794. Through v2.0.752 it included nothing).
         assert!(
             g.functions.contains("spur_gear") && !g.functions.contains("is_finite"),
             "gears.scad's closure must be gears.scad, not everything that was read alongside it"
@@ -488,8 +489,8 @@ mod tests {
         );
         assert_eq!(
             g.files.len(),
-            1,
-            "gears.scad includes nothing: {:?}",
+            2,
+            "gears.scad includes threading.scad and nothing else: {:?}",
             g.files
         );
         assert!(
@@ -876,12 +877,44 @@ mod tests {
         );
     }
 
-    /// The known trap, pinned: BOSL2 declares `_sort_vectors` twice, and OpenSCAD's last-wins
-    /// hoisting means which body a user gets depends on their include graph. The read must REFUSE
-    /// the name rather than pick one, because picking is a guess that reads correct in testing and
-    /// wrong in somebody else's program.
+    /// The known trap, pinned: BOSL2 declared `_sort_vectors` twice through v2.0.752, and
+    /// OpenSCAD's last-wins hoisting means which body a user gets depends on their include graph.
+    /// The read must REFUSE the name rather than pick one, because picking is a guess that reads
+    /// correct in testing and wrong in somebody else's program.
+    ///
+    /// Proven on a FIXTURE since v2.0.794, where upstream has no double declaration left and the
+    /// real tree can no longer show the refusal firing. BOSL2 is still read below, for the half
+    /// that holds at any count: a colliding name is never offered.
     #[test]
     fn a_doubly_declared_name_is_refused_not_resolved() {
+        let fixture = std::env::temp_dir().join(format!("fab-lib-collide-{}", std::process::id()));
+        std::fs::create_dir_all(&fixture).expect("fixture dir");
+        std::fs::write(
+            fixture.join("a.scad"),
+            "function twice(x) = x + 1;\nfunction once(x) = x;\n",
+        )
+        .expect("fixture a");
+        std::fs::write(fixture.join("b.scad"), "function twice(x) = x + 2;\n").expect("fixture b");
+        let read = Library::read(&fixture);
+        let _ = std::fs::remove_dir_all(&fixture);
+        let lib = read.expect("the fixture reads");
+        assert_eq!(
+            lib.collisions
+                .keys()
+                .map(String::as_str)
+                .collect::<Vec<_>>(),
+            ["twice"],
+            "two files declaring `twice` is a collision, and the only one here"
+        );
+        assert!(
+            !lib.functions.contains_key("twice"),
+            "`twice` collides yet is still offered for transpilation"
+        );
+        assert!(
+            lib.functions.contains_key("once"),
+            "a collision must not take its neighbours down with it"
+        );
+
         let dir = bosl2();
         if !dir.join("std.scad").exists() {
             eprintln!("skipping: libs/BOSL2 submodule not checked out");
@@ -898,10 +931,6 @@ mod tests {
         for (name, sites) in &lib.collisions {
             println!("  COLLIDES  {name}  {sites:?}");
         }
-        assert!(
-            !lib.collisions.is_empty(),
-            "BOSL2 has known double-declarations; finding none means the read is not seeing them"
-        );
         for name in lib.collisions.keys() {
             assert!(
                 !lib.functions.contains_key(name) && !lib.constants.contains_key(name),

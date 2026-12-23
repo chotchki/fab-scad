@@ -4699,9 +4699,15 @@ mod tests {
 
         // THE HEIGHT IS A CEILING, not a target. Measured at ~28 KiB of release stack per level on
         // `window_light_blocker.scad`, so this number times that is the compiled tier's static
-        // worst case — the figure wasm's 1 MiB link-time stack has to hold, since a browser thread
+        // worst case — the figure wasm's link-time stack has to hold, since a browser thread
         // cannot ask for more the way `EVAL_STACK` does. Raising it is a deliberate act.
-        const MAX_HEIGHT: usize = 24;
+        //
+        // 24 → 26 at the v2.0.794 pin (TE.2): the gear rewrite's `stepped_planetary` is the new
+        // tallest chain. 26 levels is ~730 KiB, and the stack it has to fit is no longer the 1 MiB
+        // this ceiling was first set against: SZ.8 bakes 16 MiB into both wasm builds, so the
+        // static worst case is under 5% of it. The per-level figure is the old measurement, NOT
+        // re-taken on the new chain.
+        const MAX_HEIGHT: usize = 26;
         assert!(
             tallest.1 <= MAX_HEIGHT,
             "the static call DAG grew to {} (via {}) — every level is host stack the compiled tier \

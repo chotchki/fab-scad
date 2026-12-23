@@ -4841,7 +4841,7 @@ mod tests {
     fn the_intrinsics_run_gate_closes_both_doors() {
         // The registry's VERBATIM reference — a fingerprint mismatch would wire nothing either way
         // and the test would pass vacuously.
-        let src = "function is_nan(x) = (x!=x);\n";
+        let src = "function is_nan(x) = !is_list(x) && (x!=x);\n";
         let program = crate::parse(src).expect("parses");
 
         let on = super::build_ctx(&program, crate::Config::default());

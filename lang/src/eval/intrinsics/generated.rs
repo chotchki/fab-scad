@@ -48,7 +48,7 @@ function _fab_poc_outer(x) = _fab_poc_near0(x);
 function _fab_poc_outward(x) = _fab_poc_absent(x) + 1;
 function _fab_poc_echo(x) = echo(v=x) x + 1;
 function _fab_poc_isup(v) = v == UP;
-function is_nan(x) = (x!=x);
+function is_nan(x) = !is_list(x) && (x!=x);
 function is_finite(x) = is_num(x) && !is_nan(0*x);
 function _fab_poc_band2(v, i=0) = let(n = v[i]) assert(is_num(n)) n * 2;
 function is_def(x) = !is_undef(x);
@@ -72,7 +72,8 @@ function approx(a,b,eps=_EPSILON) =
 function posmod(x,m) =
     assert( is_finite(x) && is_finite(m) && !approx(m,0) , "\nInput must be finite numbers. The divisor cannot be zero.")
     (x%m+m)%m;
-function idx(list, s=0, e=-1, step=1) =
+function idx(list, _named, s=0, e=-1, step=1) =
+    _named!=undef ? assert(false,"\nToo many positional arguments (only 1 is accepted)") :
     assert(is_list(list)||is_string(list), "Invalid input." )
     let( ll = len(list) )
     ll == 0 ? [0:1:ll-1] :
@@ -231,6 +232,8 @@ function num_defined(v) =
     len([for(vi=v) if(!is_undef(vi)) 1]);
 function force_list(value, n=1, fill) =
     is_list(value) ? value :
+    assert(is_int(n) && n>=0, "n must be a nonnegative integer")
+    n==0 ? [] :
     is_undef(fill)? [for (i=[1:1:n]) value] : [value, for (i=[2:1:n]) fill];
 function _tri_class(tri, eps=_EPSILON) =
     let( crx = cross(tri[1]-tri[2],tri[0]-tri[2]) )
@@ -250,7 +253,7 @@ function _is_point_on_line(point, line, bounded=false, eps=_EPSILON) =
     )
     norm_crossprod <= eps*norm(v1)
     && (!bounded[0] || t>=-eps)
-    && (!bounded[1] || t<1+eps) ;
+    && (!bounded[1] || t<=1+eps) ;
 function ident(n) = [
     for (i = [0:1:n-1]) [
         for (j = [0:1:n-1]) (i==j)? 1 : 0
@@ -316,14 +319,15 @@ function affine3d_translate(v=[0,0,0]) =
         [0, 0, 1, v.z],
         [0 ,0, 0,   1]
     ];
-function is_vector(v, length, zero, all_nonzero=false, eps=_EPSILON) =
+function is_vector(v, length, _named, zero, all_nonzero=false, eps=_EPSILON) =
+    _named!=undef ? assert(false,"\nToo many positional arguments (only 2 are accepted)") :
     is_list(v) && len(v)>0 && []==[for(vi=v) if(!is_finite(vi)) 0]
     && (is_undef(length) || (assert(is_num(length))len(v)==length))
     && (is_undef(zero) || ((norm(v) >= eps) == !zero))
-    && (!all_nonzero || all_nonzero(v)) ;
+    && (!all_nonzero || all_nonzero(v,eps)) ;
 function all_nonzero(x, eps=_EPSILON) =
     is_finite(x)? abs(x)>eps :
-    is_vector(x) && [for (xx=x) if(abs(xx)<eps) 1] == [];
+    is_vector(x) && [for (xx=x) if(abs(xx)<=eps) 1] == [];
 function sum(v, dflt=0) =
     v==[]? dflt :
     assert(is_consistent(v), "\nInput to sum is non-numeric or inconsistent.")
@@ -549,17 +553,17 @@ pub(super) static SURFACE: &[rt::Decl] = &[
     rt::Decl { name: "flatten", kind: rt::Kind::Function, ret: rt::Domain::Num, names_bind: true, params: &[rt::Param { name: "l", domain: rt::Domain::List, required: true }] },
     rt::Decl { name: "force_list", kind: rt::Kind::Function, ret: rt::Domain::Num, names_bind: true, params: &[rt::Param { name: "value", domain: rt::Domain::List, required: true }, rt::Param { name: "n", domain: rt::Domain::Num, required: false }, rt::Param { name: "fill", domain: rt::Domain::Num, required: true }] },
     rt::Decl { name: "ident", kind: rt::Kind::Function, ret: rt::Domain::Num, names_bind: true, params: &[rt::Param { name: "n", domain: rt::Domain::Num, required: true }] },
-    rt::Decl { name: "idx", kind: rt::Kind::Function, ret: rt::Domain::Num, names_bind: true, params: &[rt::Param { name: "list", domain: rt::Domain::List, required: true }, rt::Param { name: "s", domain: rt::Domain::Num, required: false }, rt::Param { name: "e", domain: rt::Domain::Num, required: false }, rt::Param { name: "step", domain: rt::Domain::Num, required: false }] },
+    rt::Decl { name: "idx", kind: rt::Kind::Function, ret: rt::Domain::Num, names_bind: true, params: &[rt::Param { name: "list", domain: rt::Domain::List, required: true }, rt::Param { name: "_named", domain: rt::Domain::Num, required: true }, rt::Param { name: "s", domain: rt::Domain::Num, required: false }, rt::Param { name: "e", domain: rt::Domain::Num, required: false }, rt::Param { name: "step", domain: rt::Domain::Num, required: false }] },
     rt::Decl { name: "in_list", kind: rt::Kind::Function, ret: rt::Domain::Num, names_bind: true, params: &[rt::Param { name: "val", domain: rt::Domain::Num, required: true }, rt::Param { name: "list", domain: rt::Domain::List, required: true }, rt::Param { name: "idx", domain: rt::Domain::Num, required: true }] },
     rt::Decl { name: "is_2d_transform", kind: rt::Kind::Function, ret: rt::Domain::Num, names_bind: true, params: &[rt::Param { name: "t", domain: rt::Domain::List, required: true }] },
     rt::Decl { name: "is_consistent", kind: rt::Kind::Function, ret: rt::Domain::Num, names_bind: true, params: &[rt::Param { name: "list", domain: rt::Domain::List, required: true }, rt::Param { name: "pattern", domain: rt::Domain::Num, required: true }] },
     rt::Decl { name: "is_def", kind: rt::Kind::Function, ret: rt::Domain::Num, names_bind: true, params: &[rt::Param { name: "x", domain: rt::Domain::Num, required: true }] },
     rt::Decl { name: "is_finite", kind: rt::Kind::Function, ret: rt::Domain::Num, names_bind: true, params: &[rt::Param { name: "x", domain: rt::Domain::Num, required: true }] },
-    rt::Decl { name: "is_nan", kind: rt::Kind::Function, ret: rt::Domain::Num, names_bind: true, params: &[rt::Param { name: "x", domain: rt::Domain::Num, required: true }] },
+    rt::Decl { name: "is_nan", kind: rt::Kind::Function, ret: rt::Domain::Num, names_bind: true, params: &[rt::Param { name: "x", domain: rt::Domain::List, required: true }] },
     rt::Decl { name: "is_path", kind: rt::Kind::Function, ret: rt::Domain::Num, names_bind: true, params: &[rt::Param { name: "list", domain: rt::Domain::VecN, required: true }, rt::Param { name: "dim", domain: rt::Domain::Num, required: false }, rt::Param { name: "fast", domain: rt::Domain::Num, required: false }] },
     rt::Decl { name: "is_range", kind: rt::Kind::Function, ret: rt::Domain::Num, names_bind: true, params: &[rt::Param { name: "x", domain: rt::Domain::List, required: true }] },
     rt::Decl { name: "is_str", kind: rt::Kind::Function, ret: rt::Domain::Num, names_bind: true, params: &[rt::Param { name: "x", domain: rt::Domain::Str, required: true }] },
-    rt::Decl { name: "is_vector", kind: rt::Kind::Function, ret: rt::Domain::Num, names_bind: true, params: &[rt::Param { name: "v", domain: rt::Domain::VecN, required: true }, rt::Param { name: "length", domain: rt::Domain::Num, required: true }, rt::Param { name: "zero", domain: rt::Domain::Num, required: true }, rt::Param { name: "all_nonzero", domain: rt::Domain::Num, required: false }, rt::Param { name: "eps", domain: rt::Domain::Num, required: false }] },
+    rt::Decl { name: "is_vector", kind: rt::Kind::Function, ret: rt::Domain::Num, names_bind: true, params: &[rt::Param { name: "v", domain: rt::Domain::VecN, required: true }, rt::Param { name: "length", domain: rt::Domain::Num, required: true }, rt::Param { name: "_named", domain: rt::Domain::Num, required: true }, rt::Param { name: "zero", domain: rt::Domain::Num, required: true }, rt::Param { name: "all_nonzero", domain: rt::Domain::Num, required: false }, rt::Param { name: "eps", domain: rt::Domain::Num, required: false }] },
     rt::Decl { name: "is_vnf", kind: rt::Kind::Function, ret: rt::Domain::Num, names_bind: true, params: &[rt::Param { name: "x", domain: rt::Domain::List, required: true }] },
     rt::Decl { name: "last", kind: rt::Kind::Function, ret: rt::Domain::Num, names_bind: true, params: &[rt::Param { name: "list", domain: rt::Domain::List, required: true }] },
     rt::Decl { name: "list_to_matrix", kind: rt::Kind::Function, ret: rt::Domain::Num, names_bind: true, params: &[rt::Param { name: "v", domain: rt::Domain::List, required: true }, rt::Param { name: "cnt", domain: rt::Domain::Num, required: true }, rt::Param { name: "dflt", domain: rt::Domain::Num, required: false }] },
@@ -663,11 +667,11 @@ pub(super) static REGISTRY: &[rt::Entry] = &[
     },
     rt::Entry {
         name: "is_nan",
-        reference: "function is_nan(x) = (x!=x);",
+        reference: "function is_nan(x) = !is_list(x) && (x!=x);",
         consts: &[],
         consts_v: &[],
         deps: &[],
-        builtins: &[],
+        builtins: &["is_list"],
         func: is_nan,
     },
     rt::Entry {
@@ -676,7 +680,7 @@ pub(super) static REGISTRY: &[rt::Entry] = &[
         consts: &[],
         consts_v: &[],
         deps: &["is_nan"],
-        builtins: &["is_num"],
+        builtins: &["is_list", "is_num"],
         func: is_finite,
     },
     rt::Entry {
@@ -748,12 +752,12 @@ pub(super) static REGISTRY: &[rt::Entry] = &[
         consts: &[],
         consts_v: &[],
         deps: &["is_finite", "is_nan"],
-        builtins: &["is_num"],
+        builtins: &["is_list", "is_num"],
         func: posmod,
     },
     rt::Entry {
         name: "idx",
-        reference: "function idx(list, s=0, e=-1, step=1) =\n    assert(is_list(list)||is_string(list), \"Invalid input.\" )\n    let( ll = len(list) )\n    ll == 0 ? [0:1:ll-1] :\n    let(\n        _s = posmod(s,ll),\n        _e = posmod(e,ll)\n    ) [_s : step : _e];",
+        reference: "function idx(list, _named, s=0, e=-1, step=1) =\n    _named!=undef ? assert(false,\"\\nToo many positional arguments (only 1 is accepted)\") :\n    assert(is_list(list)||is_string(list), \"Invalid input.\" )\n    let( ll = len(list) )\n    ll == 0 ? [0:1:ll-1] :\n    let(\n        _s = posmod(s,ll),\n        _e = posmod(e,ll)\n    ) [_s : step : _e];",
         consts: &[],
         consts_v: &[],
         deps: &[],
@@ -1041,7 +1045,7 @@ pub(super) static REGISTRY: &[rt::Entry] = &[
     },
     rt::Entry {
         name: "force_list",
-        reference: "function force_list(value, n=1, fill) =\n    is_list(value) ? value :\n    is_undef(fill)? [for (i=[1:1:n]) value] : [value, for (i=[2:1:n]) fill];",
+        reference: "function force_list(value, n=1, fill) =\n    is_list(value) ? value :\n    assert(is_int(n) && n>=0, \"n must be a nonnegative integer\")\n    n==0 ? [] :\n    is_undef(fill)? [for (i=[1:1:n]) value] : [value, for (i=[2:1:n]) fill];",
         consts: &[],
         consts_v: &[],
         deps: &[],
@@ -1086,7 +1090,7 @@ pub(super) static REGISTRY: &[rt::Entry] = &[
     },
     rt::Entry {
         name: "_is_point_on_line",
-        reference: "function _is_point_on_line(point, line, bounded=false, eps=_EPSILON) =\n    let(\n        v1 = (line[1]-line[0]),\n        v0 = (point-line[0]),\n        t  = v0*v1/(v1*v1),\n        bounded = force_list(bounded,2),\n        norm_crossprod = len(v1)==2 ? abs(cross(v0,v1)) : norm(cross(v0,v1))\n    )\n    norm_crossprod <= eps*norm(v1)\n    && (!bounded[0] || t>=-eps)\n    && (!bounded[1] || t<1+eps) ;",
+        reference: "function _is_point_on_line(point, line, bounded=false, eps=_EPSILON) =\n    let(\n        v1 = (line[1]-line[0]),\n        v0 = (point-line[0]),\n        t  = v0*v1/(v1*v1),\n        bounded = force_list(bounded,2),\n        norm_crossprod = len(v1)==2 ? abs(cross(v0,v1)) : norm(cross(v0,v1))\n    )\n    norm_crossprod <= eps*norm(v1)\n    && (!bounded[0] || t>=-eps)\n    && (!bounded[1] || t<=1+eps) ;",
         consts: &[],
         consts_v: &[("_EPSILON", __bake__EPSILON)],
         deps: &["force_list"],
@@ -1108,7 +1112,7 @@ pub(super) static REGISTRY: &[rt::Entry] = &[
         consts: &[],
         consts_v: &[],
         deps: &["is_finite", "is_nan"],
-        builtins: &["cos", "is_num", "sin"],
+        builtins: &["cos", "is_list", "is_num", "sin"],
         func: affine3d_zrot,
     },
     rt::Entry {
@@ -1117,7 +1121,7 @@ pub(super) static REGISTRY: &[rt::Entry] = &[
         consts: &[],
         consts_v: &[],
         deps: &["is_finite", "is_nan"],
-        builtins: &["cos", "is_num", "sin"],
+        builtins: &["cos", "is_list", "is_num", "sin"],
         func: affine3d_xrot,
     },
     rt::Entry {
@@ -1126,7 +1130,7 @@ pub(super) static REGISTRY: &[rt::Entry] = &[
         consts: &[],
         consts_v: &[],
         deps: &["is_finite", "is_nan"],
-        builtins: &["cos", "is_num", "sin"],
+        builtins: &["cos", "is_list", "is_num", "sin"],
         func: affine3d_yrot,
     },
     rt::Entry {
@@ -1176,7 +1180,7 @@ pub(super) static REGISTRY: &[rt::Entry] = &[
     },
     rt::Entry {
         name: "is_vector",
-        reference: "function is_vector(v, length, zero, all_nonzero=false, eps=_EPSILON) =\n    is_list(v) && len(v)>0 && []==[for(vi=v) if(!is_finite(vi)) 0]\n    && (is_undef(length) || (assert(is_num(length))len(v)==length))\n    && (is_undef(zero) || ((norm(v) >= eps) == !zero))\n    && (!all_nonzero || all_nonzero(v)) ;",
+        reference: "function is_vector(v, length, _named, zero, all_nonzero=false, eps=_EPSILON) =\n    _named!=undef ? assert(false,\"\\nToo many positional arguments (only 2 are accepted)\") :\n    is_list(v) && len(v)>0 && []==[for(vi=v) if(!is_finite(vi)) 0]\n    && (is_undef(length) || (assert(is_num(length))len(v)==length))\n    && (is_undef(zero) || ((norm(v) >= eps) == !zero))\n    && (!all_nonzero || all_nonzero(v,eps)) ;",
         consts: &[],
         consts_v: &[("_EPSILON", __bake__EPSILON)],
         deps: &["is_finite", "is_nan"],
@@ -1185,11 +1189,11 @@ pub(super) static REGISTRY: &[rt::Entry] = &[
     },
     rt::Entry {
         name: "all_nonzero",
-        reference: "function all_nonzero(x, eps=_EPSILON) =\n    is_finite(x)? abs(x)>eps :\n    is_vector(x) && [for (xx=x) if(abs(xx)<eps) 1] == [];",
+        reference: "function all_nonzero(x, eps=_EPSILON) =\n    is_finite(x)? abs(x)>eps :\n    is_vector(x) && [for (xx=x) if(abs(xx)<=eps) 1] == [];",
         consts: &[],
         consts_v: &[("_EPSILON", __bake__EPSILON)],
         deps: &["is_finite", "is_nan"],
-        builtins: &["abs", "is_num"],
+        builtins: &["abs", "is_list", "is_num"],
         func: all_nonzero,
     },
     rt::Entry {
@@ -1432,7 +1436,7 @@ pub(super) fn is_nan(fx: &dyn rt::FnCtx, args: &[rt::Value]) -> rt::Result<rt::V
         return fx.reinterpret("is_nan", FALLBACK_SOURCES, args);
     };
     let p_x = args.first().cloned().unwrap_or(rt::Value::Undef);
-    let out = rt::binary(fx, rt::BinOp::Ne, p_x.clone(), p_x.clone());
+    let out = rt::Value::Bool(rt::unary(fx, rt::UnOp::Not, rt::bi::is_list(&[p_x.clone()])).is_truthy() && rt::binary(fx, rt::BinOp::Ne, p_x.clone(), p_x.clone()).is_truthy());
     Ok(out)
 }
 
@@ -1579,10 +1583,11 @@ pub(super) fn idx(fx: &dyn rt::FnCtx, args: &[rt::Value]) -> rt::Result<rt::Valu
         return fx.reinterpret("idx", FALLBACK_SOURCES, args);
     };
     let p_list = args.first().cloned().unwrap_or(rt::Value::Undef);
-    let p_s = args.get(1).cloned().unwrap_or_else(|| rt::Value::Num(f64::from_bits(0x0_u64)));
-    let p_e = args.get(2).cloned().unwrap_or_else(|| rt::unary(fx, rt::UnOp::Neg, rt::Value::Num(f64::from_bits(0x3ff0000000000000_u64))));
-    let p_step = args.get(3).cloned().unwrap_or_else(|| rt::Value::Num(f64::from_bits(0x3ff0000000000000_u64)));
-    let out = { if !(rt::Value::Bool(rt::bi::is_list(&[p_list.clone()]).is_truthy() || rt::bi::is_string(&[p_list.clone()]).is_truthy())).is_truthy() { return Err(rt::assert_failed(Some(&rt::Value::string("Invalid input.")), "(is_list(list) || is_string(list))")); } { let l0_ll = rt::bi::len(&[p_list.clone()]); if rt::binary(fx, rt::BinOp::Eq, l0_ll.clone(), rt::Value::Num(f64::from_bits(0x0_u64))).is_truthy() { rt::build_range(&rt::Value::Num(f64::from_bits(0x0_u64)), &rt::Value::Num(f64::from_bits(0x3ff0000000000000_u64)), &rt::binary(fx, rt::BinOp::Sub, l0_ll.clone(), rt::Value::Num(f64::from_bits(0x3ff0000000000000_u64)))) } else { { let l1_s = fx.call_named("idx", "posmod", &[(None, p_s.clone()), (None, l0_ll.clone())])?; let l2_e = fx.call_named("idx", "posmod", &[(None, p_e.clone()), (None, l0_ll.clone())])?; rt::build_range(&l1_s.clone(), &p_step.clone(), &l2_e.clone()) } } } };
+    let p__named = args.get(1).cloned().unwrap_or(rt::Value::Undef);
+    let p_s = args.get(2).cloned().unwrap_or_else(|| rt::Value::Num(f64::from_bits(0x0_u64)));
+    let p_e = args.get(3).cloned().unwrap_or_else(|| rt::unary(fx, rt::UnOp::Neg, rt::Value::Num(f64::from_bits(0x3ff0000000000000_u64))));
+    let p_step = args.get(4).cloned().unwrap_or_else(|| rt::Value::Num(f64::from_bits(0x3ff0000000000000_u64)));
+    let out = if rt::binary(fx, rt::BinOp::Ne, p__named.clone(), rt::Value::Undef).is_truthy() { { if !(rt::Value::Bool(false)).is_truthy() { return Err(rt::assert_failed(Some(&rt::Value::string("\nToo many positional arguments (only 1 is accepted)")), "false")); } rt::Value::Undef } } else { { if !(rt::Value::Bool(rt::bi::is_list(&[p_list.clone()]).is_truthy() || rt::bi::is_string(&[p_list.clone()]).is_truthy())).is_truthy() { return Err(rt::assert_failed(Some(&rt::Value::string("Invalid input.")), "(is_list(list) || is_string(list))")); } { let l0_ll = rt::bi::len(&[p_list.clone()]); if rt::binary(fx, rt::BinOp::Eq, l0_ll.clone(), rt::Value::Num(f64::from_bits(0x0_u64))).is_truthy() { rt::build_range(&rt::Value::Num(f64::from_bits(0x0_u64)), &rt::Value::Num(f64::from_bits(0x3ff0000000000000_u64)), &rt::binary(fx, rt::BinOp::Sub, l0_ll.clone(), rt::Value::Num(f64::from_bits(0x3ff0000000000000_u64)))) } else { { let l1_s = fx.call_named("idx", "posmod", &[(None, p_s.clone()), (None, l0_ll.clone())])?; let l2_e = fx.call_named("idx", "posmod", &[(None, p_e.clone()), (None, l0_ll.clone())])?; rt::build_range(&l1_s.clone(), &p_step.clone(), &l2_e.clone()) } } } } };
     Ok(out)
 }
 
@@ -2065,10 +2070,10 @@ pub(super) fn force_list(fx: &dyn rt::FnCtx, args: &[rt::Value]) -> rt::Result<r
     let p_value = args.first().cloned().unwrap_or(rt::Value::Undef);
     let p_n = args.get(1).cloned().unwrap_or_else(|| rt::Value::Num(f64::from_bits(0x3ff0000000000000_u64)));
     let p_fill = args.get(2).cloned().unwrap_or(rt::Value::Undef);
-    let out = if rt::bi::is_list(&[p_value.clone()]).is_truthy() { p_value.clone() } else { if rt::bi::is_undef(&[p_fill.clone()]).is_truthy() { { let mut l0_acc: Vec<rt::Value> = Vec::new(); for l1_i in rt::iter_values_warned(fx, &rt::build_range(&rt::Value::Num(f64::from_bits(0x3ff0000000000000_u64)), &rt::Value::Num(f64::from_bits(0x3ff0000000000000_u64)), &p_n.clone())) { l0_acc.push(p_value.clone());
+    let out = if rt::bi::is_list(&[p_value.clone()]).is_truthy() { p_value.clone() } else { { if !(rt::Value::Bool(fx.call_named("force_list", "is_int", &[(None, p_n.clone())])?.is_truthy() && rt::binary(fx, rt::BinOp::Ge, p_n.clone(), rt::Value::Num(f64::from_bits(0x0_u64))).is_truthy())).is_truthy() { return Err(rt::assert_failed(Some(&rt::Value::string("n must be a nonnegative integer")), "(is_int(n) && (n >= 0))")); } if rt::binary(fx, rt::BinOp::Eq, p_n.clone(), rt::Value::Num(f64::from_bits(0x0_u64))).is_truthy() { rt::build_vector(vec![]) } else { if rt::bi::is_undef(&[p_fill.clone()]).is_truthy() { { let mut l0_acc: Vec<rt::Value> = Vec::new(); for l1_i in rt::iter_values_warned(fx, &rt::build_range(&rt::Value::Num(f64::from_bits(0x3ff0000000000000_u64)), &rt::Value::Num(f64::from_bits(0x3ff0000000000000_u64)), &p_n.clone())) { l0_acc.push(p_value.clone());
         } rt::build_vector(l0_acc) } } else { { let mut l2_acc: Vec<rt::Value> = Vec::new(); l2_acc.push(p_value.clone());
         for l3_i in rt::iter_values_warned(fx, &rt::build_range(&rt::Value::Num(f64::from_bits(0x4000000000000000_u64)), &rt::Value::Num(f64::from_bits(0x3ff0000000000000_u64)), &p_n.clone())) { l2_acc.push(p_fill.clone());
-        } rt::build_vector(l2_acc) } } };
+        } rt::build_vector(l2_acc) } } } } };
     Ok(out)
 }
 
@@ -2146,7 +2151,7 @@ pub(super) fn _is_point_on_line(fx: &dyn rt::FnCtx, args: &[rt::Value]) -> rt::R
     let p_line = args.get(1).cloned().unwrap_or(rt::Value::Undef);
     let p_bounded = args.get(2).cloned().unwrap_or_else(|| rt::Value::Bool(false));
     let p_eps = args.get(3).cloned().unwrap_or_else(|| rt::Value::Num(f64::from_bits(0x3e112e0be826d695_u64)));
-    let out = { let l0_v1 = rt::binary(fx, rt::BinOp::Sub, rt::index(p_line.clone(), &rt::Value::Num(f64::from_bits(0x3ff0000000000000_u64))), rt::index(p_line.clone(), &rt::Value::Num(f64::from_bits(0x0_u64)))); let l1_v0 = rt::binary(fx, rt::BinOp::Sub, p_point.clone(), rt::index(p_line.clone(), &rt::Value::Num(f64::from_bits(0x0_u64)))); let l2_t = rt::binary(fx, rt::BinOp::Div, rt::binary(fx, rt::BinOp::Mul, l1_v0.clone(), l0_v1.clone()), rt::binary(fx, rt::BinOp::Mul, l0_v1.clone(), l0_v1.clone())); let l3_bounded = force_list(fx, &[p_bounded.clone(), rt::Value::Num(f64::from_bits(0x4000000000000000_u64))])?; let l4_norm_crossprod = if rt::binary(fx, rt::BinOp::Eq, rt::bi::len(&[l0_v1.clone()]), rt::Value::Num(f64::from_bits(0x4000000000000000_u64))).is_truthy() { rt::bi::abs(&[rt::bi::cross(&[l1_v0.clone(), l0_v1.clone()])]) } else { rt::bi::norm(&[rt::bi::cross(&[l1_v0.clone(), l0_v1.clone()])]) }; rt::Value::Bool(rt::Value::Bool(rt::binary(fx, rt::BinOp::Le, l4_norm_crossprod.clone(), rt::binary(fx, rt::BinOp::Mul, p_eps.clone(), rt::bi::norm(&[l0_v1.clone()]))).is_truthy() && rt::Value::Bool(rt::unary(fx, rt::UnOp::Not, rt::index(l3_bounded.clone(), &rt::Value::Num(f64::from_bits(0x0_u64)))).is_truthy() || rt::binary(fx, rt::BinOp::Ge, l2_t.clone(), rt::unary(fx, rt::UnOp::Neg, p_eps.clone())).is_truthy()).is_truthy()).is_truthy() && rt::Value::Bool(rt::unary(fx, rt::UnOp::Not, rt::index(l3_bounded.clone(), &rt::Value::Num(f64::from_bits(0x3ff0000000000000_u64)))).is_truthy() || rt::binary(fx, rt::BinOp::Lt, l2_t.clone(), rt::binary(fx, rt::BinOp::Add, rt::Value::Num(f64::from_bits(0x3ff0000000000000_u64)), p_eps.clone())).is_truthy()).is_truthy()) };
+    let out = { let l0_v1 = rt::binary(fx, rt::BinOp::Sub, rt::index(p_line.clone(), &rt::Value::Num(f64::from_bits(0x3ff0000000000000_u64))), rt::index(p_line.clone(), &rt::Value::Num(f64::from_bits(0x0_u64)))); let l1_v0 = rt::binary(fx, rt::BinOp::Sub, p_point.clone(), rt::index(p_line.clone(), &rt::Value::Num(f64::from_bits(0x0_u64)))); let l2_t = rt::binary(fx, rt::BinOp::Div, rt::binary(fx, rt::BinOp::Mul, l1_v0.clone(), l0_v1.clone()), rt::binary(fx, rt::BinOp::Mul, l0_v1.clone(), l0_v1.clone())); let l3_bounded = force_list(fx, &[p_bounded.clone(), rt::Value::Num(f64::from_bits(0x4000000000000000_u64))])?; let l4_norm_crossprod = if rt::binary(fx, rt::BinOp::Eq, rt::bi::len(&[l0_v1.clone()]), rt::Value::Num(f64::from_bits(0x4000000000000000_u64))).is_truthy() { rt::bi::abs(&[rt::bi::cross(&[l1_v0.clone(), l0_v1.clone()])]) } else { rt::bi::norm(&[rt::bi::cross(&[l1_v0.clone(), l0_v1.clone()])]) }; rt::Value::Bool(rt::Value::Bool(rt::binary(fx, rt::BinOp::Le, l4_norm_crossprod.clone(), rt::binary(fx, rt::BinOp::Mul, p_eps.clone(), rt::bi::norm(&[l0_v1.clone()]))).is_truthy() && rt::Value::Bool(rt::unary(fx, rt::UnOp::Not, rt::index(l3_bounded.clone(), &rt::Value::Num(f64::from_bits(0x0_u64)))).is_truthy() || rt::binary(fx, rt::BinOp::Ge, l2_t.clone(), rt::unary(fx, rt::UnOp::Neg, p_eps.clone())).is_truthy()).is_truthy()).is_truthy() && rt::Value::Bool(rt::unary(fx, rt::UnOp::Not, rt::index(l3_bounded.clone(), &rt::Value::Num(f64::from_bits(0x3ff0000000000000_u64)))).is_truthy() || rt::binary(fx, rt::BinOp::Le, l2_t.clone(), rt::binary(fx, rt::BinOp::Add, rt::Value::Num(f64::from_bits(0x3ff0000000000000_u64)), p_eps.clone())).is_truthy()).is_truthy()) };
     Ok(out)
 }
 
@@ -2299,11 +2304,12 @@ pub(super) fn is_vector(fx: &dyn rt::FnCtx, args: &[rt::Value]) -> rt::Result<rt
     };
     let p_v = args.first().cloned().unwrap_or(rt::Value::Undef);
     let p_length = args.get(1).cloned().unwrap_or(rt::Value::Undef);
-    let p_zero = args.get(2).cloned().unwrap_or(rt::Value::Undef);
-    let p_all_nonzero = args.get(3).cloned().unwrap_or_else(|| rt::Value::Bool(false));
-    let p_eps = args.get(4).cloned().unwrap_or_else(|| rt::Value::Num(f64::from_bits(0x3e112e0be826d695_u64)));
-    let out = rt::Value::Bool(rt::Value::Bool(rt::Value::Bool(rt::Value::Bool(rt::Value::Bool(rt::bi::is_list(&[p_v.clone()]).is_truthy() && rt::binary(fx, rt::BinOp::Gt, rt::bi::len(&[p_v.clone()]), rt::Value::Num(f64::from_bits(0x0_u64))).is_truthy()).is_truthy() && rt::binary(fx, rt::BinOp::Eq, rt::build_vector(vec![]), { let mut l0_acc: Vec<rt::Value> = Vec::new(); for l1_vi in rt::iter_values_warned(fx, &p_v.clone()) { if (rt::unary(fx, rt::UnOp::Not, is_finite(fx, &[l1_vi.clone()])?)).is_truthy() { l0_acc.push(rt::Value::Num(f64::from_bits(0x0_u64)));
-         } } rt::build_vector(l0_acc) }).is_truthy()).is_truthy() && rt::Value::Bool(rt::bi::is_undef(&[p_length.clone()]).is_truthy() || { if !(rt::bi::is_num(&[p_length.clone()])).is_truthy() { return Err(rt::assert_failed(None, "is_num(length)")); } rt::binary(fx, rt::BinOp::Eq, rt::bi::len(&[p_v.clone()]), p_length.clone()) }.is_truthy()).is_truthy()).is_truthy() && rt::Value::Bool(rt::bi::is_undef(&[p_zero.clone()]).is_truthy() || rt::binary(fx, rt::BinOp::Eq, rt::binary(fx, rt::BinOp::Ge, rt::bi::norm(&[p_v.clone()]), p_eps.clone()), rt::unary(fx, rt::UnOp::Not, p_zero.clone())).is_truthy()).is_truthy()).is_truthy() && rt::Value::Bool(rt::unary(fx, rt::UnOp::Not, p_all_nonzero.clone()).is_truthy() || { let l2_cal = &p_all_nonzero; if matches!(l2_cal, rt::Value::Function { .. }) { fx.call_value(l2_cal, &[(None, p_v.clone())])? } else { fx.call_named_shadowed("is_vector", "all_nonzero", &[(None, p_v.clone())])? } }.is_truthy()).is_truthy());
+    let p__named = args.get(2).cloned().unwrap_or(rt::Value::Undef);
+    let p_zero = args.get(3).cloned().unwrap_or(rt::Value::Undef);
+    let p_all_nonzero = args.get(4).cloned().unwrap_or_else(|| rt::Value::Bool(false));
+    let p_eps = args.get(5).cloned().unwrap_or_else(|| rt::Value::Num(f64::from_bits(0x3e112e0be826d695_u64)));
+    let out = if rt::binary(fx, rt::BinOp::Ne, p__named.clone(), rt::Value::Undef).is_truthy() { { if !(rt::Value::Bool(false)).is_truthy() { return Err(rt::assert_failed(Some(&rt::Value::string("\nToo many positional arguments (only 2 are accepted)")), "false")); } rt::Value::Undef } } else { rt::Value::Bool(rt::Value::Bool(rt::Value::Bool(rt::Value::Bool(rt::Value::Bool(rt::bi::is_list(&[p_v.clone()]).is_truthy() && rt::binary(fx, rt::BinOp::Gt, rt::bi::len(&[p_v.clone()]), rt::Value::Num(f64::from_bits(0x0_u64))).is_truthy()).is_truthy() && rt::binary(fx, rt::BinOp::Eq, rt::build_vector(vec![]), { let mut l0_acc: Vec<rt::Value> = Vec::new(); for l1_vi in rt::iter_values_warned(fx, &p_v.clone()) { if (rt::unary(fx, rt::UnOp::Not, is_finite(fx, &[l1_vi.clone()])?)).is_truthy() { l0_acc.push(rt::Value::Num(f64::from_bits(0x0_u64)));
+         } } rt::build_vector(l0_acc) }).is_truthy()).is_truthy() && rt::Value::Bool(rt::bi::is_undef(&[p_length.clone()]).is_truthy() || { if !(rt::bi::is_num(&[p_length.clone()])).is_truthy() { return Err(rt::assert_failed(None, "is_num(length)")); } rt::binary(fx, rt::BinOp::Eq, rt::bi::len(&[p_v.clone()]), p_length.clone()) }.is_truthy()).is_truthy()).is_truthy() && rt::Value::Bool(rt::bi::is_undef(&[p_zero.clone()]).is_truthy() || rt::binary(fx, rt::BinOp::Eq, rt::binary(fx, rt::BinOp::Ge, rt::bi::norm(&[p_v.clone()]), p_eps.clone()), rt::unary(fx, rt::UnOp::Not, p_zero.clone())).is_truthy()).is_truthy()).is_truthy() && rt::Value::Bool(rt::unary(fx, rt::UnOp::Not, p_all_nonzero.clone()).is_truthy() || { let l2_cal = &p_all_nonzero; if matches!(l2_cal, rt::Value::Function { .. }) { fx.call_value(l2_cal, &[(None, p_v.clone()), (None, p_eps.clone())])? } else { fx.call_named_shadowed("is_vector", "all_nonzero", &[(None, p_v.clone()), (None, p_eps.clone())])? } }.is_truthy()).is_truthy()) };
     Ok(out)
 }
 
@@ -2318,7 +2324,7 @@ pub(super) fn all_nonzero(fx: &dyn rt::FnCtx, args: &[rt::Value]) -> rt::Result<
     };
     let p_x = args.first().cloned().unwrap_or(rt::Value::Undef);
     let p_eps = args.get(1).cloned().unwrap_or_else(|| rt::Value::Num(f64::from_bits(0x3e112e0be826d695_u64)));
-    let out = if is_finite(fx, &[p_x.clone()])?.is_truthy() { rt::binary(fx, rt::BinOp::Gt, rt::bi::abs(&[p_x.clone()]), p_eps.clone()) } else { rt::Value::Bool(fx.call_named("all_nonzero", "is_vector", &[(None, p_x.clone())])?.is_truthy() && rt::binary(fx, rt::BinOp::Eq, { let mut l0_acc: Vec<rt::Value> = Vec::new(); for l1_xx in rt::iter_values_warned(fx, &p_x.clone()) { if (rt::binary(fx, rt::BinOp::Lt, rt::bi::abs(&[l1_xx.clone()]), p_eps.clone())).is_truthy() { l0_acc.push(rt::Value::Num(f64::from_bits(0x3ff0000000000000_u64)));
+    let out = if is_finite(fx, &[p_x.clone()])?.is_truthy() { rt::binary(fx, rt::BinOp::Gt, rt::bi::abs(&[p_x.clone()]), p_eps.clone()) } else { rt::Value::Bool(fx.call_named("all_nonzero", "is_vector", &[(None, p_x.clone())])?.is_truthy() && rt::binary(fx, rt::BinOp::Eq, { let mut l0_acc: Vec<rt::Value> = Vec::new(); for l1_xx in rt::iter_values_warned(fx, &p_x.clone()) { if (rt::binary(fx, rt::BinOp::Le, rt::bi::abs(&[l1_xx.clone()]), p_eps.clone())).is_truthy() { l0_acc.push(rt::Value::Num(f64::from_bits(0x3ff0000000000000_u64)));
          } } rt::build_vector(l0_acc) }, rt::build_vector(vec![])).is_truthy()) };
     Ok(out)
 }
@@ -2449,7 +2455,7 @@ pub(super) fn vector_axis(fx: &dyn rt::FnCtx, args: &[rt::Value]) -> rt::Result<
     let p_v1 = args.first().cloned().unwrap_or(rt::Value::Undef);
     let p_v2 = args.get(1).cloned().unwrap_or(rt::Value::Undef);
     let p_v3 = args.get(2).cloned().unwrap_or(rt::Value::Undef);
-    let out = if is_vector(fx, &[p_v3.clone()])?.is_truthy() { { if !(is_consistent(fx, &[rt::build_vector(vec![p_v3.clone(), p_v2.clone(), p_v1.clone()])])?).is_truthy() { return Err(rt::assert_failed(Some(&rt::Value::string("\nBad arguments.")), "is_consistent([v3, v2, v1])")); } vector_axis(fx, &[rt::binary(fx, rt::BinOp::Sub, p_v1.clone(), p_v2.clone()), rt::binary(fx, rt::BinOp::Sub, p_v3.clone(), p_v2.clone())])? } } else { { if !(rt::bi::is_undef(&[p_v3.clone()])).is_truthy() { return Err(rt::assert_failed(Some(&rt::Value::string("\nBad arguments.")), "is_undef(v3)")); } if rt::bi::is_undef(&[p_v2.clone()]).is_truthy() { { if !(rt::bi::is_list(&[p_v1.clone()])).is_truthy() { return Err(rt::assert_failed(Some(&rt::Value::string("\nBad arguments.")), "is_list(v1)")); } if rt::binary(fx, rt::BinOp::Eq, rt::bi::len(&[p_v1.clone()]), rt::Value::Num(f64::from_bits(0x4000000000000000_u64))).is_truthy() { vector_axis(fx, &[rt::index(p_v1.clone(), &rt::Value::Num(f64::from_bits(0x0_u64))), rt::index(p_v1.clone(), &rt::Value::Num(f64::from_bits(0x3ff0000000000000_u64)))])? } else { vector_axis(fx, &[rt::index(p_v1.clone(), &rt::Value::Num(f64::from_bits(0x0_u64))), rt::index(p_v1.clone(), &rt::Value::Num(f64::from_bits(0x3ff0000000000000_u64))), rt::index(p_v1.clone(), &rt::Value::Num(f64::from_bits(0x4000000000000000_u64)))])? } } } else { { if !(rt::Value::Bool(rt::Value::Bool(is_vector(fx, &[p_v1.clone(), rt::Value::Undef, rt::Value::Bool(false)])?.is_truthy() && is_vector(fx, &[p_v2.clone(), rt::Value::Undef, rt::Value::Bool(false)])?.is_truthy()).is_truthy() && is_consistent(fx, &[rt::build_vector(vec![p_v1.clone(), p_v2.clone()])])?.is_truthy())).is_truthy() { return Err(rt::assert_failed(Some(&rt::Value::string("\nBad arguments.")), "((is_vector(v1, zero = false) && is_vector(v2, zero = false)) && is_consistent([v1, v2]))")); } { let l0_eps = rt::Value::Num(f64::from_bits(0x3eb0c6f7a0b5ed8d_u64)); let l1_w1 = point3d(fx, &[rt::binary(fx, rt::BinOp::Div, p_v1.clone(), rt::bi::norm(&[p_v1.clone()]))])?; let l2_w2 = point3d(fx, &[rt::binary(fx, rt::BinOp::Div, p_v2.clone(), rt::bi::norm(&[p_v2.clone()]))])?; let l3_w3 = if rt::Value::Bool(rt::binary(fx, rt::BinOp::Gt, rt::bi::norm(&[rt::binary(fx, rt::BinOp::Sub, l1_w1.clone(), l2_w2.clone())]), l0_eps.clone()).is_truthy() && rt::binary(fx, rt::BinOp::Gt, rt::bi::norm(&[rt::binary(fx, rt::BinOp::Add, l1_w1.clone(), l2_w2.clone())]), l0_eps.clone()).is_truthy()).is_truthy() { l2_w2.clone() } else { if rt::binary(fx, rt::BinOp::Gt, rt::bi::norm(&[rt::binary(fx, rt::BinOp::Sub, v_abs(fx, &[l2_w2.clone()])?, rt::Value::num_list(vec![f64::from_bits(0x0_u64), f64::from_bits(0x0_u64), f64::from_bits(0x3ff0000000000000_u64)]))]), l0_eps.clone()).is_truthy() { rt::Value::num_list(vec![f64::from_bits(0x0_u64), f64::from_bits(0x0_u64), f64::from_bits(0x3ff0000000000000_u64)]) } else { rt::Value::num_list(vec![f64::from_bits(0x3ff0000000000000_u64), f64::from_bits(0x0_u64), f64::from_bits(0x0_u64)]) } }; unit(fx, &[rt::bi::cross(&[l1_w1.clone(), l3_w3.clone()])])? } } } } };
+    let out = if is_vector(fx, &[p_v3.clone()])?.is_truthy() { { if !(is_consistent(fx, &[rt::build_vector(vec![p_v3.clone(), p_v2.clone(), p_v1.clone()])])?).is_truthy() { return Err(rt::assert_failed(Some(&rt::Value::string("\nBad arguments.")), "is_consistent([v3, v2, v1])")); } vector_axis(fx, &[rt::binary(fx, rt::BinOp::Sub, p_v1.clone(), p_v2.clone()), rt::binary(fx, rt::BinOp::Sub, p_v3.clone(), p_v2.clone())])? } } else { { if !(rt::bi::is_undef(&[p_v3.clone()])).is_truthy() { return Err(rt::assert_failed(Some(&rt::Value::string("\nBad arguments.")), "is_undef(v3)")); } if rt::bi::is_undef(&[p_v2.clone()]).is_truthy() { { if !(rt::bi::is_list(&[p_v1.clone()])).is_truthy() { return Err(rt::assert_failed(Some(&rt::Value::string("\nBad arguments.")), "is_list(v1)")); } if rt::binary(fx, rt::BinOp::Eq, rt::bi::len(&[p_v1.clone()]), rt::Value::Num(f64::from_bits(0x4000000000000000_u64))).is_truthy() { vector_axis(fx, &[rt::index(p_v1.clone(), &rt::Value::Num(f64::from_bits(0x0_u64))), rt::index(p_v1.clone(), &rt::Value::Num(f64::from_bits(0x3ff0000000000000_u64)))])? } else { vector_axis(fx, &[rt::index(p_v1.clone(), &rt::Value::Num(f64::from_bits(0x0_u64))), rt::index(p_v1.clone(), &rt::Value::Num(f64::from_bits(0x3ff0000000000000_u64))), rt::index(p_v1.clone(), &rt::Value::Num(f64::from_bits(0x4000000000000000_u64)))])? } } } else { { if !(rt::Value::Bool(rt::Value::Bool(is_vector(fx, &[p_v1.clone(), rt::Value::Undef, rt::Value::Undef, rt::Value::Bool(false)])?.is_truthy() && is_vector(fx, &[p_v2.clone(), rt::Value::Undef, rt::Value::Undef, rt::Value::Bool(false)])?.is_truthy()).is_truthy() && is_consistent(fx, &[rt::build_vector(vec![p_v1.clone(), p_v2.clone()])])?.is_truthy())).is_truthy() { return Err(rt::assert_failed(Some(&rt::Value::string("\nBad arguments.")), "((is_vector(v1, zero = false) && is_vector(v2, zero = false)) && is_consistent([v1, v2]))")); } { let l0_eps = rt::Value::Num(f64::from_bits(0x3eb0c6f7a0b5ed8d_u64)); let l1_w1 = point3d(fx, &[rt::binary(fx, rt::BinOp::Div, p_v1.clone(), rt::bi::norm(&[p_v1.clone()]))])?; let l2_w2 = point3d(fx, &[rt::binary(fx, rt::BinOp::Div, p_v2.clone(), rt::bi::norm(&[p_v2.clone()]))])?; let l3_w3 = if rt::Value::Bool(rt::binary(fx, rt::BinOp::Gt, rt::bi::norm(&[rt::binary(fx, rt::BinOp::Sub, l1_w1.clone(), l2_w2.clone())]), l0_eps.clone()).is_truthy() && rt::binary(fx, rt::BinOp::Gt, rt::bi::norm(&[rt::binary(fx, rt::BinOp::Add, l1_w1.clone(), l2_w2.clone())]), l0_eps.clone()).is_truthy()).is_truthy() { l2_w2.clone() } else { if rt::binary(fx, rt::BinOp::Gt, rt::bi::norm(&[rt::binary(fx, rt::BinOp::Sub, v_abs(fx, &[l2_w2.clone()])?, rt::Value::num_list(vec![f64::from_bits(0x0_u64), f64::from_bits(0x0_u64), f64::from_bits(0x3ff0000000000000_u64)]))]), l0_eps.clone()).is_truthy() { rt::Value::num_list(vec![f64::from_bits(0x0_u64), f64::from_bits(0x0_u64), f64::from_bits(0x3ff0000000000000_u64)]) } else { rt::Value::num_list(vec![f64::from_bits(0x3ff0000000000000_u64), f64::from_bits(0x0_u64), f64::from_bits(0x0_u64)]) } }; unit(fx, &[rt::bi::cross(&[l1_w1.clone(), l3_w3.clone()])])? } } } } };
     Ok(out)
 }
 

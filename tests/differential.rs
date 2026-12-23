@@ -676,23 +676,25 @@ fn duplicate_binding_rules_match_the_oracle() {
 fn a_parameter_shadowing_an_intrinsics_own_dep_matches_the_oracle() {
     const BOSL2_SHAPED: &str = "\
 _EPSILON = 1e-9;
-function is_nan(x) = (x!=x);
+function is_nan(x) = !is_list(x) && (x!=x);
 function is_finite(x) = is_num(x) && !is_nan(0*x);
 function all_nonzero(x, eps=_EPSILON) =
     is_finite(x)? abs(x)>eps :
-    is_vector(x) && [for (xx=x) if(abs(xx)<eps) 1] == [];
-function is_vector(v, length, zero, all_nonzero=false, eps=_EPSILON) =
+    is_vector(x) && [for (xx=x) if(abs(xx)<=eps) 1] == [];
+function is_vector(v, length, _named, zero, all_nonzero=false, eps=_EPSILON) =
+    _named!=undef ? assert(false,\"\\nToo many positional arguments (only 2 are accepted)\") :
     is_list(v) && len(v)>0 && []==[for(vi=v) if(!is_finite(vi)) 0]
     && (is_undef(length) || (assert(is_num(length))len(v)==length))
     && (is_undef(zero) || ((norm(v) >= eps) == !zero))
-    && (!all_nonzero || all_nonzero(v)) ;
+    && (!all_nonzero || all_nonzero(v,eps)) ;
 ";
-    // A function value in the shadowing slot — both spellings, named and positional.
+    // A function value in the shadowing slot — both spellings, named and positional. The slot is
+    // the FIFTH positional since BOSL2 put its `_named` guard third (v2.0.794's signature, above).
     agree_echo(&format!(
         "{BOSL2_SHAPED}echo(is_vector([1, 2], all_nonzero = function(x) false));"
     ));
     agree_echo(&format!(
-        "{BOSL2_SHAPED}echo(is_vector([1, 2], undef, undef, function(x) false));"
+        "{BOSL2_SHAPED}echo(is_vector([1, 2], undef, undef, undef, function(x) false));"
     ));
     // The ordinary bool spellings must keep working — whatever the fix, it can't break these.
     agree_echo(&format!(

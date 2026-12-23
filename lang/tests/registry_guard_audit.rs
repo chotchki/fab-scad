@@ -65,7 +65,16 @@ fn routed_through_dispatch(entry: &str) -> &'static [&'static str] {
         // (the same AR.27 argument as `_fab_poc_absent` — dispatched calls bake nothing, so there
         // is nothing for a dep pin to prove). These entries also rode the is_vector group.
         "determinant" | "constrain" => &["all_nonzero", "is_matrix"],
-        "_apply" | "is_path" | "vector_angle" => &["is_matrix"],
+        "_apply" | "vector_angle" => &["is_matrix"],
+        // TE.2 — `is_int`, a name fab-lang PINS and never compiled. BOSL2 v2.0.794's `force_list`
+        // asserts `is_int(n)`, the batch has no native for it, so the emitter dispatches the call
+        // (`fx.call_named`, the AR.27 argument again) and it resolves against the running
+        // program. Nothing is baked, so there is nothing for a dep pin to prove. `force_list`
+        // itself and the two rows that sibling-call it. What rides under `is_int` goes with it:
+        // `is_path` still guards `is_finite`/`is_nan` through `is_vector`, `_is_point_on_line`
+        // stops reaching them at all.
+        "force_list" | "_is_point_on_line" => &["is_int"],
+        "is_path" => &["is_matrix", "is_int"],
         "all_nonzero" => &["is_vector"],
         // `_vnf_centroid` still INLINES `approx` (and so still guards its `abs`/`is_bool`); it only
         // stops inheriting what `approx` itself used to reach.

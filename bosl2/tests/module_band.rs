@@ -80,9 +80,10 @@ fn armed_bosl2_band_modules_match_the_interpreter() {
     assert!(ran > 0, "no native module ran — the comparison is vacuous");
 
     // BAND 2's CONST GUARD, live on a real library row rather than the poc. `top_half`
-    // (partitions.scad) bakes `BACK` and `TOP`; it must wire against a scope carrying the library's
-    // own values and REFUSE one that rebinds either, because the fingerprint proves the module's
-    // source and says nothing about the constants it names.
+    // (partitions.scad) bakes `BACK` and `UP` (`TOP` through v2.0.752, the same vector under its
+    // other name); it must wire against a scope carrying the library's own values and REFUSE one
+    // that rebinds either, because the fingerprint proves the module's source and says nothing
+    // about the constants it names.
     let partitions = std::fs::read_to_string(root().join("partitions.scad")).expect("reads");
     let program = fab_lang::parse(&partitions).expect("parses");
     let (params, body) = program
@@ -97,19 +98,19 @@ fn armed_bosl2_band_modules_match_the_interpreter() {
         .expect("partitions.scad defines top_half");
     let mut good = fab_lang::Scope::new();
     good.bind("BACK", fab_lang::Value::num_list(vec![0.0, 1.0, 0.0]));
-    good.bind("TOP", fab_lang::Value::num_list(vec![0.0, 0.0, 1.0]));
+    good.bind("UP", fab_lang::Value::num_list(vec![0.0, 0.0, 1.0]));
     assert!(
         reg.resolve_module("top_half", params, body, &good)
             .is_some(),
-        "`top_half` with the library's own `BACK`/`TOP` did not arm"
+        "`top_half` with the library's own `BACK`/`UP` did not arm"
     );
     let mut rebound = fab_lang::Scope::new();
     rebound.bind("BACK", fab_lang::Value::num_list(vec![0.0, 1.0, 0.0]));
-    rebound.bind("TOP", fab_lang::Value::num_list(vec![0.0, 0.0, -1.0]));
+    rebound.bind("UP", fab_lang::Value::num_list(vec![0.0, 0.0, -1.0]));
     assert!(
         reg.resolve_module("top_half", params, body, &rebound)
             .is_none(),
-        "`top_half` with a rebound `TOP` must not wire"
+        "`top_half` with a rebound `UP` must not wire"
     );
 }
 

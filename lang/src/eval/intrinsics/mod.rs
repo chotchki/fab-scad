@@ -64,7 +64,7 @@ pub(super) use fingerprint::fingerprint;
 #[cfg(test)]
 use generated::{_fab_poc_isup as poc_isup, _fab_poc_near0 as poc_near0, _fab_poc_sq as poc_sq};
 #[cfg(test)]
-use generated::{affine3d_identity, force_list, ident, in_list, is_2d_transform, is_consistent};
+use generated::{affine3d_identity, ident, in_list, is_2d_transform, is_consistent};
 #[cfg(test)]
 use generated::{point2d, vector_axis};
 // AR.17 stage A — these hand natives are DELETED; their direct-call unit tests now exercise the
@@ -127,11 +127,12 @@ pub(super) static PINS: &[(&str, &str)] = &[
         "_bt_tree",
         "function _bt_tree(points, ind, leafsize=25) =
     len(ind)<=leafsize ? [ind] :
-    let( 
-        bounds = pointlist_bounds(select(points,ind)),
-        coord  = max_index(bounds[1]-bounds[0]), 
+    let(bounds = pointlist_bounds(select(points,ind)))
+    bounds[0]==bounds[1] ? [ind] :
+    let(
+        coord  = max_index(bounds[1]-bounds[0]),
         projc  = [for(i=ind) points[i][coord] ],
-        meanpr = mean(projc), 
+        meanpr = mean(projc),
         pivot  = min_index([for(p=projc) abs(p-meanpr)]),
         radius = max([for(i=ind) norm(points[ind[pivot]]-points[i]) ]),
         Lind   = [for(i=idx(ind)) if(projc[i]<=meanpr && i!=pivot) ind[i] ],
@@ -166,7 +167,7 @@ pub(super) static PINS: &[(&str, &str)] = &[
     let(
         denominator = cross(s1[0]-s1[1],s2[0]-s2[1])
     )
-    approx(denominator,0,eps=eps) ? undef :
+    abs(denominator)<=eps*norm(s1[1]-s1[0])*norm(s2[1]-s2[0]) ? undef :
     let(
         t = cross(s1[0]-s2[0],s2[0]-s2[1]) / denominator,
         u = cross(s1[0]-s2[0],s1[0]-s1[1]) / denominator
@@ -205,14 +206,16 @@ pub(super) static PINS: &[(&str, &str)] = &[
     // O.10 band dep (comparisons.scad).
     (
         "min_index",
-        "function min_index(vals, all=false) =
-    assert( is_vector(vals), \"Invalid or list of numbers.\")
+        "function min_index(vals, _named, all=false) =
+    _named!=undef ? assert(false,\"\\nToo many positional arguments (only 1 is accepted)\") :
+    assert( is_vector(vals), \"Invalid or empty list of numbers.\")
     all ? search(min(vals),vals,0) : search(min(vals), vals)[0];",
     ),
     // O.10 band dep (comparisons.scad).
     (
         "max_index",
-        "function max_index(vals, all=false) =
+        "function max_index(vals, _named, all=false) =
+    _named!=undef ? assert(false,\"\\nToo many positional arguments (only 1 is accepted)\") :
     assert( is_vector(vals) && len(vals)>0 , \"Invalid or empty list of numbers.\")
     all ? search(max(vals),vals,0) : search(max(vals), vals)[0];",
     ),
@@ -267,11 +270,12 @@ pub(super) static PINS: &[(&str, &str)] = &[
     // `all_nonzero`/`zero`/`length` branches are unreachable, so they add no further deps).
     (
         "is_vector",
-        "function is_vector(v, length, zero, all_nonzero=false, eps=_EPSILON) =
+        "function is_vector(v, length, _named, zero, all_nonzero=false, eps=_EPSILON) =
+    _named!=undef ? assert(false,\"\\nToo many positional arguments (only 2 are accepted)\") :
     is_list(v) && len(v)>0 && []==[for(vi=v) if(!is_finite(vi)) 0]
     && (is_undef(length) || (assert(is_num(length))len(v)==length))
     && (is_undef(zero) || ((norm(v) >= eps) == !zero))
-    && (!all_nonzero || all_nonzero(v)) ;",
+    && (!all_nonzero || all_nonzero(v,eps)) ;",
     ),
     // utility.scad — `select`'s other assert branch.
     (
@@ -389,8 +393,8 @@ pub(super) static PINS: &[(&str, &str)] = &[
         assert(is_vnf(p) || is_path(p),\"String movements only work with point lists and VNFs\")
         let(
              center = v==\"centroid\" ? centroid(p)
-                    : v==\"mean\" ? mean(p)
-                    : v==\"box\" ? mean(pointlist_bounds(p))
+                    : v==\"mean\" ? mean(is_vnf(p) ? p[0] : p)
+                    : v==\"box\" ? mean(pointlist_bounds(is_vnf(p) ? p[0] : p))
                     : assert(false,str(\"Unknown string movement \",v))
         )
         move(-center,p=p)
@@ -412,7 +416,7 @@ pub(super) static PINS: &[(&str, &str)] = &[
         rotpart =  [for(i=[0:n-2]) [for(j=[0:n-2]) T[j][i]]],
         transpart = [for(row=[0:n-2]) T[row][n-1]]
     )
-    assert(approx(determinant(T),1),\"Matrix is not a rotation\")
+    assert(is_rotation(T),\"Matrix is not a rotation\")
     concat(hstack(rotpart, -rotpart*transpart),[[for(i=[2:n]) 0, 1]]);",
     ),
     (
@@ -513,11 +517,11 @@ pub(super) static REGISTRY: &[Entry] = &[
     // combined), the workhorses of BOSL2's input validation. Verbatim from libs/BOSL2/utility.scad.
     Entry {
         name: "is_nan",
-        reference: "function is_nan(x) = (x!=x);",
+        reference: "function is_nan(x) = !is_list(x) && (x!=x);",
         consts: &[],
         consts_v: &[],
         deps: &[],
-        builtins: &[],
+        builtins: &["is_list"],
         func: generated::is_nan,
     },
     Entry {
@@ -526,7 +530,7 @@ pub(super) static REGISTRY: &[Entry] = &[
         consts: &[],
         consts_v: &[],
         deps: &["is_nan"],
-        builtins: &["is_num"],
+        builtins: &["is_num", "is_list"],
         func: generated::is_finite,
     },
     // BOSL2 `last` (9.6% of user-fn calls) + `default` (2.5%) — the next two down the profile. Both call only
@@ -1020,6 +1024,8 @@ pub(super) static REGISTRY: &[Entry] = &[
         name: "force_list",
         reference: "function force_list(value, n=1, fill) =
     is_list(value) ? value :
+    assert(is_int(n) && n>=0, \"n must be a nonnegative integer\")
+    n==0 ? [] :
     is_undef(fill)? [for (i=[1:1:n]) value] : [value, for (i=[2:1:n]) fill];",
         consts: &[],
         consts_v: &[],
@@ -1066,7 +1072,8 @@ pub(super) static REGISTRY: &[Entry] = &[
     },
     Entry {
         name: "idx",
-        reference: "function idx(list, s=0, e=-1, step=1) =
+        reference: "function idx(list, _named, s=0, e=-1, step=1) =
+    _named!=undef ? assert(false,\"\\nToo many positional arguments (only 1 is accepted)\") :
     assert(is_list(list)||is_string(list), \"Invalid input.\" )
     let( ll = len(list) )
     ll == 0 ? [0:1:ll-1] :
@@ -1084,20 +1091,21 @@ pub(super) static REGISTRY: &[Entry] = &[
         name: "all_nonzero",
         reference: "function all_nonzero(x, eps=_EPSILON) =
     is_finite(x)? abs(x)>eps :
-    is_vector(x) && [for (xx=x) if(abs(xx)<eps) 1] == [];",
+    is_vector(x) && [for (xx=x) if(abs(xx)<=eps) 1] == [];",
         consts: &[("_EPSILON", 1e-9)],
         consts_v: &[],
         deps: &["is_finite", "is_nan"],
-        builtins: &["is_num", "abs"],
+        builtins: &["is_num", "abs", "is_list"],
         func: generated::all_nonzero,
     },
     Entry {
         name: "is_vector",
-        reference: "function is_vector(v, length, zero, all_nonzero=false, eps=_EPSILON) =
+        reference: "function is_vector(v, length, _named, zero, all_nonzero=false, eps=_EPSILON) =
+    _named!=undef ? assert(false,\"\\nToo many positional arguments (only 2 are accepted)\") :
     is_list(v) && len(v)>0 && []==[for(vi=v) if(!is_finite(vi)) 0]
     && (is_undef(length) || (assert(is_num(length))len(v)==length))
     && (is_undef(zero) || ((norm(v) >= eps) == !zero))
-    && (!all_nonzero || all_nonzero(v)) ;",
+    && (!all_nonzero || all_nonzero(v,eps)) ;",
         consts: &[("_EPSILON", 1e-9)],
         consts_v: &[],
         deps: &["is_finite", "is_nan"],
@@ -1373,7 +1381,7 @@ pub(super) static REGISTRY: &[Entry] = &[
     )
     norm_crossprod <= eps*norm(v1)
     && (!bounded[0] || t>=-eps)
-    && (!bounded[1] || t<1+eps) ;",
+    && (!bounded[1] || t<=1+eps) ;",
         consts: &[("_EPSILON", 1e-9)],
         consts_v: &[],
         deps: &["force_list"],
@@ -1437,7 +1445,7 @@ pub(super) static REGISTRY: &[Entry] = &[
         consts: &[],
         consts_v: &[],
         deps: &["is_finite", "is_nan"],
-        builtins: &["sin", "cos", "is_num"],
+        builtins: &["sin", "cos", "is_num", "is_list"],
         func: generated::affine3d_zrot,
     },
     Entry {
@@ -1453,7 +1461,7 @@ pub(super) static REGISTRY: &[Entry] = &[
         consts: &[],
         consts_v: &[],
         deps: &["is_finite", "is_nan"],
-        builtins: &["sin", "cos", "is_num"],
+        builtins: &["sin", "cos", "is_num", "is_list"],
         func: generated::affine3d_xrot,
     },
     Entry {
@@ -1469,7 +1477,7 @@ pub(super) static REGISTRY: &[Entry] = &[
         consts: &[],
         consts_v: &[],
         deps: &["is_finite", "is_nan"],
-        builtins: &["sin", "cos", "is_num"],
+        builtins: &["sin", "cos", "is_num", "is_list"],
         func: generated::affine3d_yrot,
     },
     // eps is explicit here, but the wiskers lane runs `idx` → `posmod` → `approx`, whose DEFAULT eps is
@@ -1531,17 +1539,8 @@ pub(super) static REGISTRY: &[Entry] = &[
         && (is_undef(dim) || in_list(len(list[0]), force_list(dim)));",
         consts: &[],
         consts_v: &[],
-        deps: &[
-            "is_vector",
-            "is_finite",
-            "is_nan",
-            "in_list",
-            "is_def",
-            "force_list",
-        ],
-        builtins: &[
-            "is_list", "len", "is_undef", "is_num", "search",
-        ],
+        deps: &["is_vector", "is_finite", "is_nan", "in_list", "is_def", "force_list"],
+        builtins: &["is_list", "len", "is_undef", "is_num", "search"],
         func: generated::is_path,
     },
     // The reference's lesser/[equal]/greater concat recursion flattens to an iterative in-order walk (a

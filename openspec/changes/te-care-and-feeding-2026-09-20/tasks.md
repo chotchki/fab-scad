@@ -134,3 +134,10 @@
     - NOT checked: an installed 1.4.2 actually taking the update (TB.5 did that once, for v1.4.0), and the Windows installer on a Windows machine
     - hotchkiss.io's editor still pins its own web bundle and moves when that pin does
 - [ ] TE.9 Cut **v1.5.0** once TE.2 and TE.4a.2 converge to TE.0's exit: every lane that is zero today back at zero, or the bump that broke it reverted
+  - **2026-12-22: both halves are in on `te-majors`**, 13 commits over main and NOT pushed. Where TE.0's exit stands: every lane that was zero is zero again except two that upstream moved and no revert of ours would fix, `BOSL2logo.scad` in the examples lane (the OpenSCAD binary fails it on 794 too) and `models/under_sink_guide` (TE.2b, a one-word edit to the model). Not taken and written down as such: quick-xml past 0.41, reqwest 0.13, i_overlay 9
+  - left, in order, and every step from the first is chotchki's word or chotchki's hand:
+    - land `te-majors` on main (it fast-forwards) and wait for every ci.yml job on that commit. miri, ASAN, Kani, llvm-cov and `windows` have NOT seen TE.2 or the bevy port
+    - dispatch release-web AND release-native on it (TE.8's order)
+    - TE.4a.2.6a, the hand check of the pointer paths in a real window, on the dispatch's build
+    - the calls still open: TE.2a (re-derive or retire), TE.2c.1 (exit code on a truncated part), TE.4a.2.2a (quick-xml past 0.41, nothing forces it)
+    - the four version pins to 1.5.0 together, CI on the bump commit, then the tag (and no `web-v*` tag after it). TE.4.5a watches that tag: it is the first real run of the new publish order

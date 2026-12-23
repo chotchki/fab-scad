@@ -862,6 +862,13 @@ fn scadrs_libs() -> Vec<PathBuf> {
     })
 }
 
+/// Print an evaluation console to stderr, one line per message (`ECHO:` / `WARNING:` / `ERROR:`).
+fn print_console(console: &[fab_lang::Message]) {
+    for message in console {
+        eprintln!("{}", message.render());
+    }
+}
+
 /// `fab render --engine scad-rs` (Q.1 dogfooding) — render a `.scad` through OUR pipeline (fab-lang eval →
 /// Manifold kernel → STL), never the OpenSCAD binary. With `--check`, ALSO render through OpenSCAD and report
 /// the boolean-residual/genus divergence, so a real print doubles as a differential sample. Set
@@ -885,9 +892,24 @@ fn render_scadrs_cmd(
     // addressable by a transpiler (AR), so the split IS that bet's ceiling: a model that is 90%
     // kernel cannot be rescued by compiling its language tier, however fast the compiler.
     let start = std::time::Instant::now();
-    let tree = fab_scad::import::resolve_geometry_file(target, &libs, fab_lang::Config::from_env())
-        .with_context(|| format!("scad-rs eval of {}", target.display()))?;
+    // The console goes to stderr whichever way the run ends, as the OpenSCAD binary prints it. A
+    // statement-position `assert` is an `ERROR:` line on a run that still SUCCEEDS with the geometry
+    // built before it (L.5.8), so dropping the console made that case a clean exit with a short part
+    // and nothing on either stream.
+    let run =
+        fab_scad::import::resolve_geometry_file_full(target, &libs, fab_lang::Config::from_env());
     let eval_ms = start.elapsed().as_millis();
+    let tree = match run {
+        Ok((tree, console)) => {
+            print_console(&console);
+            tree
+        }
+        Err(failure) => {
+            print_console(&failure.messages);
+            return Err(anyhow::Error::new(failure.error)
+                .context(format!("scad-rs eval of {}", target.display())));
+        }
+    };
     let build_start = std::time::Instant::now();
     let solid = build_geo(&tree, &ManifoldBackend)
         .filter(|s| !s.is_empty())
